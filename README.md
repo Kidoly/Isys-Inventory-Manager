@@ -22,7 +22,6 @@ The 2019 Dorimanx keywords (`[Locked]`, `[Hidden]`, `AutoCrafting-Dori`, `!main`
 | `showFillLevel`, `fillBottles` | on | off |
 | `autoContainerAssignment`, `oresIngotsInOne`, `toolsAmmoBottlesInOne` | on | off |
 | `sortAssemblerQueue`, `enableBasicIngotCrafting`, `allowSpecialSteal` | on | off |
-| `enableOreBalancing`, `enableScriptRefineryFilling` | on | off |
 | `enableIceBalancing`, `enableUraniumBalancing` | on | off |
 | `showNoConveyorTag`, `protectTypeContainers` | on | off |
 | `fixedRefiningList` | Stone | Stone, Scrap, Iron, Gold, Platinum, Magnesium |

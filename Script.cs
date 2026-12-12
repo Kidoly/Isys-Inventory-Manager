@@ -167,11 +167,11 @@ bool allowSpecialSteal = false;
 
 // By enabling ore balancing, the script will balance the ores between all refinieres so that every refinery has the same amount of ore in it.
 // To still use a refinery manually, add the manualMachineKeyword to it (by default: "!manual")
-bool enableOreBalancing = false;
+bool enableOreBalancing = true;
 
 // Enable script assisted refinery filling? This will move in the most needed ore and will make room, if the refinery is already full
 // Also, the script puts as many ores into the refinery as possible and will pull ores even from other refineries if needed.
-bool enableScriptRefineryFilling = false;
+bool enableScriptRefineryFilling = true;
 
 // Sort the refinery queue based on the most needed ingots?
 bool sortRefiningQueue = true;
