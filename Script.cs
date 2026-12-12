@@ -295,8 +295,7 @@ float defaultPadding = 2f;
 // =======================================================================================
 
 // Extra breaks between script methods in ticks (1 tick = 16.6ms).
-// Dorimanx: 150 (~1 min per cycle). Isy's default: 0
-double extraScriptTicks = 150;
+double extraScriptTicks = 0;
 
 // Use dynamic script speed? The script will slow down automatically if the current runtime exceeds a set value (default: 0.5ms)
 bool useDynamicScriptSpeed = true;
