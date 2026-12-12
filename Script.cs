@@ -25,12 +25,12 @@ const string bottleContainerKeyword = "Bottles";
 // Keyword a block name has to contain to be excluded from sorting (does mostly apply for cargo containers).
 // This list is expandable - just separate the entries with a ",". But it's also language specific, so adjust it if needed.
 // Default: string[] lockedContainerKeywords = { "Locked", "Control Station", "Control Seat", "Safe Zone" };
-string[] lockedContainerKeywords = { "[Locked]", "Control Station", "Control Seat", "Safe Zone" };
+string[] lockedContainerKeywords = { "Locked", "Control Station", "Control Seat", "Safe Zone" };
 
 // Keyword a block name has to contain to be excluded from item counting (used by autocrafting and inventory panels)
 // This list is expandable - just separate the entries with a ",". But it's also language specific, so adjust it if needed.
 // Default: string[] hiddenContainerKeywords = { "Hidden" };
-string[] hiddenContainerKeywords = { "[Hidden]" };
+string[] hiddenContainerKeywords = { "Hidden" };
 
 // Treat inventories that are hidden via disabling the terminal option "Show block in Inventory Screen" as hidden containers
 // just like adding the 'Hidden' keyword (see above)? (Note: It's not recommended to hide your main type containers!)
@@ -100,7 +100,7 @@ bool enableAutodisassembling = false;
 
 // A LCD with the keyword "Autocrafting" is required where you can set the wanted amount!
 // This has multi LCD support. Just append numbers after the keyword, like: "LCD Autocrafting 1", "LCD Autocrafting 2", ..
-string autocraftingKeyword = "AutoCrafting-Dori";
+string autocraftingKeyword = "Autocrafting";
 
 // If you want an assembler to only assemble or only disassemble, use the following keywords in its name.
 // A assembler without a keyword will do both tasks
@@ -267,23 +267,23 @@ string sortingPattern = "Na";
 
 // To display the main script informations, add the following keyword to any LCD name (default: IIM-main).
 // You can enable or disable specific informations on the LCD by editing its custom data.
-string mainLCDKeyword = "!main";
+string mainLCDKeyword = "IIM-main";
 
 // To display current item amounts of different types, add the following keyword to any LCD name
 // and follow the on screen instructions.
-string inventoryLCDKeyword = "!!!inventory";
+string inventoryLCDKeyword = "IIM-inventory";
 
 // To display all current warnings and problems, add the following keyword to any LCD name (default: IIM-warnings).
-string warningsLCDKeyword = "!warnings";
+string warningsLCDKeyword = "IIM-warnings";
 bool showOwnerWarnings = true;
 
 // To display all actions, the script did lately, add the following keyword to any LCD name (default: IIM-actions).
-string actionsLCDKeyword = "!actions";
+string actionsLCDKeyword = "IIM-actions";
 bool showTimeStamp = true;
 int maxEntries = 30;
 
 // To display the script performance (PB terminal output), add the following keyword to any LCD name (default: IIM-performance).
-string performanceLCDKeyword = "!performance";
+string performanceLCDKeyword = "IIM-performance";
 
 // Default screen font, fontsize and padding, when a screen is first initialized. Fonts: "Debug" or "Monospace"
 string defaultFont = "Debug";
@@ -373,7 +373,7 @@ IMyTerminalBlock>ʖ=new List<IMyTerminalBlock>();List<IMyTerminalBlock>ʕ=new Li
 "itemID;blueprintID";Dictionary<string,string>Ʌ=new Dictionary<string,string>(){{"oreContainer",oreContainerKeyword},{"ingotContainer",
 ingotContainerKeyword},{"componentContainer",componentContainerKeyword},{"toolContainer",toolContainerKeyword},{"ammoContainer",
 ammoContainerKeyword},{"bottleContainer",bottleContainerKeyword},{"specialContainer",specialContainerKeyword},{"oreBalancing","true"},{
-"iceBalancing","true"},{"uraniumBalancing","true"}};string ɏ="Isys/Dori Autocrafting";string ɍ="Remove a line to show this item on the LCD again!\nAdd an amount to manage the item without being on the LCD.\nExample: '-SteelPlate=1000'"
+"iceBalancing","true"},{"uraniumBalancing","true"}};string ɏ="IIM Autocrafting";string ɍ="Remove a line to show this item on the LCD again!\nAdd an amount to manage the item without being on the LCD.\nExample: '-SteelPlate=1000'"
 ;char[]Ɍ={'=','>','<'};IMyAssembler ɋ;string Ɋ="";MyDefinitionId ɉ;int Ɉ=0;HashSet<string>ɇ=new HashSet<string>{"Uranium"
 ,"Silicon","Silver","Gold","Platinum","Magnesium","Iron","Nickel","Cobalt","Stone","Scrap"};List<MyItemType>Ɏ=new List<
 MyItemType>();List<MyItemType>Ɇ=new List<MyItemType>();Dictionary<string,double>Ʉ=new Dictionary<string,double>(){{"Cobalt",0.3},{

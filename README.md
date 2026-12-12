@@ -13,12 +13,12 @@ Guide for the script itself: https://steamcommunity.com/sharedfiles/filedetails/
 
 ## Differences from Isy's defaults
 
+All block keywords are Isy's defaults (`Locked`, `Hidden`, `Autocrafting`, `IIM-main`, `IIM-inventory`, `IIM-warnings`,
+`IIM-actions`, `IIM-performance`, …), so a base set up for the official script works without renaming anything.
+The 2019 Dorimanx keywords (`[Locked]`, `[Hidden]`, `AutoCrafting-Dori`, `!main`, …) were dropped for that reason.
+
 | Setting | Isy 2.9.5 | This fork |
 |---|---|---|
-| `lockedContainerKeywords` | `Locked`, … | `[Locked]`, … |
-| `hiddenContainerKeywords` | `Hidden` | `[Hidden]` |
-| `autocraftingKeyword` | `Autocrafting` | `AutoCrafting-Dori` |
-| LCD keywords | `IIM-main`, `IIM-inventory`, `IIM-warnings`, `IIM-actions`, `IIM-performance` | `!main`, `!!!inventory`, `!warnings`, `!actions`, `!performance` |
 | `showFillLevel`, `fillBottles` | on | off |
 | `autoContainerAssignment`, `oresIngotsInOne`, `toolsAmmoBottlesInOne` | on | off |
 | `sortAssemblerQueue`, `enableBasicIngotCrafting`, `allowSpecialSteal` | on | off |
@@ -28,7 +28,8 @@ Guide for the script itself: https://steamcommunity.com/sharedfiles/filedetails/
 | `fixedRefiningList` | Stone | Stone, Scrap, Iron, Gold, Platinum, Magnesium |
 | `extraScriptTicks` | 0 | 150 |
 
-LCD and PB titles read "Isys/Dori" instead of "Isy's".
+LCD and PB titles read "Isys/Dori" instead of "Isy's". The autocrafting LCD header stays "IIM Autocrafting", because
+the script resets the font of the first autocrafting LCD when its text lacks that header.
 
 ## Script speed
 
