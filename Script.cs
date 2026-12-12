@@ -2,8 +2,11 @@
 // Isy's Inventory Manager
 // Modded by Dorimanx
 // ===================
-// Version: 2.6.5
-// Date: 2019-10-04
+// Version: 2.9.5-dori
+// Date: 2026-12-12
+// Based on: Isy's Inventory Manager 2.9.5 (2023-12-10) + Dorimanx settings from 2.6.5
+
+// Guide: http://steamcommunity.com/sharedfiles/filedetails/?id=1226261795
 
 //  =======================================================================================
 //                                                                            --- Configuration ---
@@ -20,24 +23,34 @@ const string toolContainerKeyword = "Tools";
 const string ammoContainerKeyword = "Ammo";
 const string bottleContainerKeyword = "Bottles";
 
-//Dorimanx Note, I have changed script update frequency (default was UpdateFrequency.Update10, to reduce program block load i have set:
-// Runtime.UpdateFrequency |= UpdateFrequency.Update100  for script startup
-// Runtime.UpdateFrequency = UpdateFrequency.Update10 | UpdateFrequency.Update100  for the script functions.
+// Dorimanx notes (port to 2.9.5):
+// - The defaults below follow the Dorimanx profile: less automation and no automatic renaming of containers.
+// - The old 'scriptExecutionTime = 150' setting no longer exists. It is replaced by 'extraScriptTicks = 150'
+//   (see 'Settings for enthusiasts'), which gives a full cycle of about one minute. Set it to 0 for Isy's speed.
+// - While waiting for extraScriptTicks, the PB runs every 10 ticks instead of every tick to reduce its load.
+// - The old 'UpdateFrequency.Update10 | UpdateFrequency.Update100' change was dropped: it added runs instead of removing them.
 
-// Changed scriptExecutionTime = 180
-// Configured other functions to reduce load.
+// Keyword a block name has to contain to be excluded from sorting (does mostly apply for cargo containers).
+// This list is expandable - just separate the entries with a ",". But it's also language specific, so adjust it if needed.
+// Default: string[] lockedContainerKeywords = { "Locked", "Control Station", "Control Seat", "Safe Zone" };
+string[] lockedContainerKeywords = { "[Locked]", "Control Station", "Control Seat", "Safe Zone" };
 
+// Keyword a block name has to contain to be excluded from item counting (used by autocrafting and inventory panels)
+// This list is expandable - just separate the entries with a ",". But it's also language specific, so adjust it if needed.
+// Default: string[] hiddenContainerKeywords = { "Hidden" };
+string[] hiddenContainerKeywords = { "[Hidden]" };
 
-// Keyword an inventory has to contain to be skipped by the sorting (= no items will be taken out)
-const string lockedContainerKeyword = "[Locked]";
-
-// Keyword an inventory has to contain to be excluded from item counting (used by autocrafting and inventory panels)
-const string hiddenContainerKeyword = "[Hidden]";
+// Treat inventories that are hidden via disabling the terminal option "Show block in Inventory Screen" as hidden containers
+// just like adding the 'Hidden' keyword (see above)? (Note: It's not recommended to hide your main type containers!)
+bool treatNotShownAsHidden = false;
 
 // Keyword for connectors to disable sorting of a grid, that is docked to that connector.
-// This also disables the usage of refineries, arc furnaces and assemblers on that grid.
+// This will prevent IIM from pulling any items from that connected grid.
 // Special containers, reactors and O2/H2 generators will still be filled.
 string noSortingKeyword = "[No Sorting]";
+
+// Keyword for connectors to disable IIM completely for another grid, that is docked to that connector.
+string noIIMKeyword = "[No IIM]";
 
 // Balance items between containers of the same type? This will result in an equal amount of all items in all containers of that type.
 bool balanceTypeContainers = false;
@@ -45,20 +58,44 @@ bool balanceTypeContainers = false;
 // Show a fill level in the container's name?
 bool showFillLevel = false;
 
-// Tag inventories, that have no access to the main type containers with [No Conveyor]?
-bool showNoConveyorTag = false;
-
-// Auto assign new containers if a type is full or not present?
-bool autoAssignContainers = false;
-
-// Auto assign ores and ingots containers as one?
-bool oresIngotsInOne = false;
-
-// Auto assign tool, ammo and bottle containers as one?
-bool toolsAmmoBottlesInOne = false;
-
 // Fill bottles before storing them in the bottle container?
 bool fillBottles = false;
+
+
+// --- Automated container assignment ---
+// =======================================================================================
+
+// Master switch. If this is set to false, automated container un-/assignment is disabled entirely.
+bool autoContainerAssignment = false;
+
+// Assign switch. Assign new containers if a type is full or not present?
+bool assignNewContainers = true;
+
+// Which type should be assigned automatically? (only relevant if master and assign switch are true)
+bool assignOres = true;
+bool assignIngots = true;
+bool assignComponents = true;
+bool assignTools = true;
+bool assignAmmo = true;
+bool assignBottles = true;
+
+// Unassign switch. Unassign empty type containers that aren't needed anymore (at least one of each type always remains).
+// This doesn't touch containers with manual priority tokens, like [P1].
+bool unassignEmptyContainers = true;
+
+// Which type should be unassigned automatically? (only relevant if master and unassign switch are true)
+bool unassignOres = true;
+bool unassignIngots = true;
+bool unassignComponents = true;
+bool unassignTools = true;
+bool unassignAmmo = true;
+bool unassignBottles = true;
+
+// Assign ores and ingots containers as one? (complies with type switches)
+bool oresIngotsInOne = false;
+
+// Assign tool, ammo and bottle containers as one? (complies with type switches)
+bool toolsAmmoBottlesInOne = false;
 
 
 // --- Autocrafting ---
@@ -79,12 +116,16 @@ string assembleKeyword = "!assemble-only";
 string disassembleKeyword = "!disassemble-only";
 
 // You can teach the script new crafting recipes, by adding one of the following tags to an assembler's name.
-// This is needed if the autocrafting screen shows [NoBP] for an item. There are two tag options to teach new blueprints:
+// There are two tag options to teach new blueprints:
 // !learn will learn one item and then remove the tag so that the assembler is part of the autocrafting again.
 // !learnMany will learn everything you queue in it and will never be part of the autorafting again until you remove the tag.
-// To learn an item, queue it up about 100 times (Shift+Klick) and wait until the script removes it from the queue.
+// To learn an item, queue it up about 100 times (Shift+Click) and wait until the script removes it from the queue.
 string learnKeyword = "!learn";
 string learnManyKeyword = "!learnMany";
+
+// Default modifier that gets applied, when a new item is found. Modifiers can be one or more of these:
+// 'A' (Assemble only), 'D' (Disassemble only), 'P' (Always queue first (priority)), 'H' (Hide and manage in background), 'I' (Hide and ignore)
+string defaultModifier = "";
 
 // Margins for assembling or disassembling items in percent based on the wanted amount (default: 0 = exact value).
 // Examples:
@@ -93,11 +134,20 @@ string learnManyKeyword = "!learnMany";
 double assembleMargin = 0;
 double disassembleMargin = 0;
 
+// Show unlearned (mostly modded) items on the autocrafting screen? This adds the [NoBP] tag (no blueprint) like in the old days of IIM.
+bool showUnlearnedItems = false;
+
+// Use assemblers on docked grids?
+bool useDockedAssemblers = false;
+
 // Add the header to every screen when using multiple autocrafting LCDs?
 bool headerOnEveryScreen = false;
 
-// To hide certain items from the LCD, simply set their wanted amount to a negative value (e.g.: -1 or -500). These items will be moved
-// to the custom data of the first autocrafting LCD. To let them reappear on the LCD again, remove the entry from the custom data.
+// Show available modifiers help on the last screen?
+bool showAutocraftingModifiers = true;
+
+// Split assembler tasks (this is like cooperative mode but splits the whole queue between all assemblers equally)
+bool splitAssemblerTasks = true;
 
 // Sort the assembler queue based on the most needed components?
 bool sortAssemblerQueue = false;
@@ -134,7 +184,10 @@ bool enableScriptRefineryFilling = false;
 // Sort the refinery queue based on the most needed ingots?
 bool sortRefiningQueue = true;
 
-// If you want an ore to always be refined first, simple remove the two // in front of the ore name to enable it.
+// Use refineries on docked grids?
+bool useDockedRefineries = false;
+
+// If you want an ore to always be refined first, simply remove the two // in front of the ore name to enable it.
 // Enabled ores are refined in order from top to bottom so if you removed several // you can change the order by
 // copying and pasting them inside the list. Just be careful to keep the syntax correct: "OreName",
 // By default stone is enabled and will always be refined first.
@@ -163,9 +216,10 @@ bool enableIceBalancing = false;
 // Put ice into O2/H2 generators that are turned off? (default: false)
 bool fillOfflineGenerators = false;
 
-// Ice fill level in percent in order to be able to fill bottles? (default: 90)
-// Note: O2/H2 generators will pull more ice automatically if value is below 60%
-double iceFillLevelPercentage = 90;
+// How much space should be left to fill bottles (aka how many bottles should fit in after it's filled with ice)?
+// WARNING! O2/H2 generators automatically pull ice and bottles if their inventory volume drops below 30%.
+// To avoid this, turn off "Use Conveyor" in the generator's terminal settings.
+int spaceForBottles = 1;
 
 
 // --- Reactor handling ---
@@ -219,7 +273,7 @@ string sortingPattern = "Na";
 // --- LCD panels ---
 // =======================================================================================
 
-// To display the main script informations, add the following keyword to any LCD name (default: !IIM-main).
+// To display the main script informations, add the following keyword to any LCD name (default: IIM-main).
 // You can enable or disable specific informations on the LCD by editing its custom data.
 string mainLCDKeyword = "!main";
 
@@ -229,20 +283,55 @@ string inventoryLCDKeyword = "!!!inventory";
 
 // To display all current warnings and problems, add the following keyword to any LCD name (default: IIM-warnings).
 string warningsLCDKeyword = "!warnings";
+bool showOwnerWarnings = true;
 
-// To display the script performance (PB terminal output), add the following keyword to any LCD name (default: !IIM-performance).
+// To display all actions, the script did lately, add the following keyword to any LCD name (default: IIM-actions).
+string actionsLCDKeyword = "!actions";
+bool showTimeStamp = true;
+int maxEntries = 30;
+
+// To display the script performance (PB terminal output), add the following keyword to any LCD name (default: IIM-performance).
 string performanceLCDKeyword = "!performance";
 
-// Default screen font and fontsize, when a screen is first initialized. Fonts: "Debug" or "Monospace"
+// Default screen font, fontsize and padding, when a screen is first initialized. Fonts: "Debug" or "Monospace"
 string defaultFont = "Debug";
 float defaultFontSize = 0.6f;
+float defaultPadding = 2f;
 
 
 // --- Settings for enthusiasts ---
 // =======================================================================================
 
-// Script cycle time in seconds (default: 9).
-double scriptExecutionTime = 150;
+// Extra breaks between script methods in ticks (1 tick = 16.6ms).
+// Dorimanx: 150 (about one minute per full cycle, replaces scriptExecutionTime = 150). Isy's default: 0
+double extraScriptTicks = 150;
+
+// Use dynamic script speed? The script will slow down automatically if the current runtime exceeds a set value (default: 0.5ms)
+bool useDynamicScriptSpeed = true;
+double maxCurrentMs = 0.5;
+
+// If you want to use a machine manually, append the keyword to it.
+// This works for assemblers, refineries, reactors and O2/H2 generators
+string[] manualMachineKeywords = { "!manual" };
+
+// List of always excluded block types (not NAMES!). Mostly because they don't have conveyors or IIM shouldn't tinker with them.
+string[] excludedBlocks = { "Parachute", "VendingMachine" };
+
+// Exclude welders, grinders or drills from sorting? Set this to true, if you have huge welder or grinder walls!
+bool excludeWelders = false;
+bool excludeGrinders = false;
+bool excludeDrills = false;
+
+// Enable connection check for inventories (needed for [No Conveyor] info)?
+bool connectionCheck = false;
+
+// Tag inventories, that have no access to the main type containers with [No Conveyor]?
+// This only works if the above setting connectionCheck is set to true!
+bool showNoConveyorTag = false;
+
+// Use connected grids as temporary storage for temporary storage?
+// This only affects balancing methods or Special container unloading if no storage is available on your main grid.
+bool useConnectedGridsTemporarily = true;
 
 // Script mode: "ship", "station" or blank for autodetect
 string scriptMode = "";
@@ -250,9 +339,16 @@ string scriptMode = "";
 // Protect type containers when docking to another grid running the script?
 bool protectTypeContainers = false;
 
-// If you want to use a machine manually, append the keyword to it.
-// This works for assemblers, refineries, reactors and O2/H2 generators
-string manualMachineKeyword = "!manual";
+// Enable name correction? This option will automtically correct capitalization, e.g.: iim-main -> IIM-main
+bool enableNameCorrection = true;
+
+// IIM considers an inventory with 98% fill level as full. For very large containers, this value would waste a lot of space.
+// Large containers use the following static value as space left in liters (default: 500L).
+// Calculation: IF maxVolume - maxVolume * 0.98 > inventoryFullBuffer USE inventoryFullBuffer (by default if max volume > 25000L).
+double inventoryFullBuffer = 500;
+
+// Format of the actionsLCD timestamp. See https://www.tutorialsteacher.com/articles/datetime-formats-in-csharp for more information.
+string timeFormat = "HH:mm:ss";
 
 
 //  =======================================================================================
@@ -261,582 +357,662 @@ string manualMachineKeyword = "!manual";
 //  =======================================================================================
 
 
-List<IMyTerminalBlock>Ȳ=new List<IMyTerminalBlock>();List<IMyTerminalBlock>ȳ=new List<IMyTerminalBlock>();List<
-IMyTerminalBlock>ȴ=new List<IMyTerminalBlock>();List<IMyTerminalBlock>ȵ=new List<IMyTerminalBlock>();List<IMyTerminalBlock>ȶ=new List<
-IMyTerminalBlock>();List<IMyTerminalBlock>ȷ=new List<IMyTerminalBlock>();List<IMyTerminalBlock>ȸ=new List<IMyTerminalBlock>();List<
-IMyShipConnector>ȹ=new List<IMyShipConnector>();List<IMyRefinery>Ⱥ=new List<IMyRefinery>();List<IMyRefinery>ȱ=new List<IMyRefinery>();
-List<IMyRefinery>ȼ=new List<IMyRefinery>();List<IMyRefinery>Ƚ=new List<IMyRefinery>();List<IMyAssembler>ɝ=new List<
-IMyAssembler>();List<IMyAssembler>ɞ=new List<IMyAssembler>();List<IMyAssembler>ɟ=new List<IMyAssembler>();List<IMyAssembler>ɠ=new
-List<IMyAssembler>();List<IMyGasGenerator>ɡ=new List<IMyGasGenerator>();List<IMyReactor>ɢ=new List<IMyReactor>();List<
-IMyTextPanel>ɣ=new List<IMyTextPanel>();List<string>ɤ=new List<string>();HashSet<IMyCubeGrid>ɥ=new HashSet<IMyCubeGrid>();List<
-IMyTerminalBlock>ɦ=new List<IMyTerminalBlock>();List<IMyTerminalBlock>ɧ=new List<IMyTerminalBlock>();List<IMyTerminalBlock>ɨ=new List<
-IMyTerminalBlock>();List<IMyTerminalBlock>ɩ=new List<IMyTerminalBlock>();List<IMyTerminalBlock>ɪ=new List<IMyTerminalBlock>();List<
-IMyTerminalBlock>ɫ=new List<IMyTerminalBlock>();List<IMyTerminalBlock>ɭ=new List<IMyTerminalBlock>();string[]ɼ={oreContainerKeyword,
-ingotContainerKeyword,componentContainerKeyword,toolContainerKeyword,ammoContainerKeyword,bottleContainerKeyword};string ɮ="";
-IMyTerminalBlock ɯ;IMyInventory ɰ;IMyTerminalBlock ɱ;int ɲ=0;int ɳ=0;int ɴ=0;int ɵ=0;int ɶ=0;int ɷ=0;int ɸ=0;int ɹ=0;int ɺ=0;int ɻ=0;int
-ɽ=0;int ɬ=0;string ɜ="";string[]Ɋ={"/","-","\\","|"};int Ⱦ=0;List<IMyTerminalBlock>ȿ=new List<IMyTerminalBlock>();List<
-IMyTerminalBlock>ɀ=new List<IMyTerminalBlock>();List<IMyTerminalBlock>Ɂ=new List<IMyTerminalBlock>();List<IMyTerminalBlock>ɂ=new List<
-IMyTerminalBlock>();string[]ƽ={"showHeading=true","showWarnings=true","showContainerStats=true","showManagedBlocks=true",
-"showLastAction=true","scrollTextIfNeeded=true"};string[]Ƀ={"showHeading=true","scrollTextIfNeeded=true"};string Ĳ;int Ʉ=0;string Ʌ="";bool Ɇ
-=false;bool ɇ=false;HashSet<string>Ɉ=new HashSet<string>();HashSet<string>ɉ=new HashSet<string>();int ɋ=0;int ɚ=0;int Ɍ=0
-;bool ɍ=true;bool Ɏ=false;int ɏ=0;string ɐ="itemID;blueprintID";Dictionary<string,string>ɑ=new Dictionary<string,string>(
-){{"oreContainer",oreContainerKeyword},{"ingotContainer",ingotContainerKeyword},{"componentContainer",
-componentContainerKeyword},{"toolContainer",toolContainerKeyword},{"ammoContainer",ammoContainerKeyword},{"bottleContainer",
-bottleContainerKeyword},{"lockedContainer",lockedContainerKeyword},{"specialContainer",specialContainerKeyword},{"oreBalancing","true"},{
-"iceBalancing","true"},{"uraniumBalancing","true"}};string ɒ="Isys/Dori Autocrafting";string ɓ=
-"Remove a line to show this item on the LCD again!";char[]ɔ={'=','>','<'};IMyAssembler ɕ;string ɖ="";MyDefinitionId ɗ;List<String>ɘ=new List<string>{"Uranium","Silicon",
-"Silver","Gold","Platinum","Magnesium","Iron","Nickel","Cobalt","Stone","Scrap"};List<MyItemType>ə=new List<MyItemType>();List<
-MyItemType>ɛ=new List<MyItemType>();Dictionary<string,double>Ȱ=new Dictionary<string,double>(){{"Cobalt",0.3},{"Gold",0.01},{
-"Iron",0.7},{"Magnesium",0.007},{"Nickel",0.4},{"Platinum",0.005},{"Silicon",0.7},{"Silver",0.1},{"Stone",0.014},{"Uranium",
-0.01}};const string ǥ="MyObjectBuilder_";const string ȇ="Ore";const string Ǧ="Ingot";const string ǧ="Component";const string
-Ǩ="AmmoMagazine";const string ǩ="OxygenContainerObject";const string Ǫ="GasContainerObject";const string ǫ=
-"PhysicalGunObject";const string Ǭ=ǥ+"BlueprintDefinition/";SortedSet<MyDefinitionId>ǭ=new SortedSet<MyDefinitionId>(new Œ());SortedSet<
-string>Ǯ=new SortedSet<string>();SortedSet<string>ǯ=new SortedSet<string>();SortedSet<string>ǰ=new SortedSet<string>();
-SortedSet<string>Ǳ=new SortedSet<string>();SortedSet<string>ǲ=new SortedSet<string>();SortedSet<string>ǳ=new SortedSet<string>();
-SortedSet<string>ǵ=new SortedSet<string>();Dictionary<MyDefinitionId,double>Ȅ=new Dictionary<MyDefinitionId,double>();Dictionary<
-MyDefinitionId,double>Ƕ=new Dictionary<MyDefinitionId,double>();Dictionary<MyDefinitionId,double>Ƿ=new Dictionary<MyDefinitionId,
-double>();Dictionary<MyDefinitionId,MyDefinitionId>Ǹ=new Dictionary<MyDefinitionId,MyDefinitionId>();Dictionary<MyDefinitionId
-,MyDefinitionId>ǹ=new Dictionary<MyDefinitionId,MyDefinitionId>();Dictionary<string,MyDefinitionId>Ǻ=new Dictionary<
-string,MyDefinitionId>();Dictionary<string,string>ǻ=new Dictionary<string,string>();bool Ǽ=false;string ǽ="station_mode;\n";
-string Ǿ="ship_mode;\n";string ǿ="[PROTECTED] ";string Ȁ="";string ȁ="";string Ȃ="";DateTime ȃ;string[]ȅ={
-"Get inventory blocks","Find new items","Create item lists","Name correction","Assign containers","Fill special containers","Sort items",
-"Container balancing","Internal sorting","Add fill level to names","Get global item amount","Get assembler queue","Autocrafting",
-"Sort assembler queue","Clean up assemblers","Learn unknown blueprints","Fill refineries","Ore balancing","Ice balancing","Uranium balancing"}
-;Program(){Echo("Script ready to be launched..\n");assembleMargin/=100;disassembleMargin/=100;ɋ=(int)Math.Floor(
-scriptExecutionTime/9.5);Runtime.UpdateFrequency = UpdateFrequency.Update10 | UpdateFrequency.Update100;}void Main(string Ǔ){if(Ʉ>=10){throw new Exception(
-"Too many errors in script step "+Ɍ+":\n"+ȅ[Ɍ]+"\n\nPlease recompile!\nScript stoppped!\n\nLast error:\n"+Ʌ+"\n");}try{Ƶ("",true);if(ɍ){Runtime.UpdateFrequency |= UpdateFrequency.Update100;
-if(Ɍ>0)Echo("Initializing script.. ("+(Ɍ+1)+"/10) \n");if(Ɍ>=2){Echo(
-"Getting inventory blocks..");if(Ɍ==2)ș();}if(Ɍ>=3){Echo("Loading saved items..");if(Ɍ==3){if(!Ø()){Echo("-> No assembler found!");Echo(
-"-> Can't check saved blueprints..");Echo("\nScript stopped!");Me.Enabled=false;return;}}}if(Ɍ>=4){Echo("Clearing assembler queues..");if(Ɍ==4&&(
-enableAutocrafting||enableAutodisassembling)){GridTerminalSystem.GetBlocksOfType<IMyTextPanel>(ɣ,e=>e.IsSameConstructAs(Me)&&e.CustomName.
-Contains(autocraftingKeyword));if(ɣ.Count>0){foreach(var Ā in ɝ){Ā.Mode=MyAssemblerMode.Disassembly;Ā.ClearQueue();Ā.Mode=
-MyAssemblerMode.Assembly;Ā.ClearQueue();}}}}if(Ɍ>=5){Echo("Checking blueprints..");if(Ɍ==5){foreach(var H in ǭ){Ɩ(H);}}}if(Ɍ>=6){Echo(
-"Checking type containers..");if(Ɍ==6)ȡ();}if(Ɍ>=7){if(scriptMode=="station"){Ǽ=true;}else if(Me.CubeGrid.IsStatic&&scriptMode!="ship"){Ǽ=true;}Echo
-("Setting script mode to: "+(Ǽ?"station..":"ship.."));if(Ɍ==7)Me.CustomData=(Ǽ?ǽ:Ǿ)+Me.CustomData.Replace(ǽ,"").Replace(Ǿ
-,"");}if(Ɍ>=8){Echo("Starting script..");}if(Ɍ>=9){Runtime.UpdateFrequency = UpdateFrequency.Update10 | UpdateFrequency.Update100;Ɍ=0;ɍ=false;return;}Ɍ
-++;return;}if(Ǔ!=""){Ȃ=Ǔ;Ɍ=1;ȁ="";ȃ=DateTime.Now;}if(ɚ<ɋ){ɚ++;return;}if(Ɏ){if(ɏ==0)ú();if(ɏ==1)į();if(ɏ==2)ĳ();if(ɏ==3)ĵ(
-);if(ɏ>3)ɏ=0;Ɏ=false;return;}if(Ɍ==0||Ɇ){if(!ɇ)ș();Ɇ=false;ɇ=false;if(!ƻ(30)){ȿ=Ƽ(mainLCDKeyword,ƽ);ɀ=Ƽ(
-warningsLCDKeyword,Ƀ);Ɂ=Ƽ(performanceLCDKeyword,Ƀ);ɂ=Ƽ(inventoryLCDKeyword);}else{Ɇ=true;ɇ=true;}if(Ɍ==0){Ƶ(ȅ[Ɍ]);z();Ɍ++;}return;}if(!Ǽ)Ǚ
-();if(ǒ(Ȃ))return;ɚ=0;Ɏ=true;if(Ɍ==1){Í();}if(Ɍ==2){ê();}if(Ɍ==3){Ƞ();}if(Ɍ==4){if(autoAssignContainers)Ȫ();}if(Ɍ==5){if(
-ɭ.Count!=0)ˈ();}if(Ɍ==6){Ȋ();}if(Ɍ==7){if(balanceTypeContainers)ͻ();}if(Ɍ==8){ˊ();}if(Ɍ==9){ʽ(ȶ);ʽ(ɭ);}if(Ɍ==10){Ơ();}if(
-Ɍ==11){if(enableAutocrafting||enableAutodisassembling)Ǝ();}if(Ɍ==12){if(enableAutocrafting||enableAutodisassembling)Β();}
-if(Ɍ==13){if(sortAssemblerQueue)ʝ();}if(Ɍ==14){if(enableAssemblerCleanup)ʌ();if(enableBasicIngotCrafting){if(Ⱥ.Count>0){
-enableBasicIngotCrafting=false;}else{Ή();}}}if(Ɍ==15){Õ();}if(Ɍ==16){ʓ();}if(Ɍ==17){if(enableOreBalancing)ʕ();if(sortRefiningQueue){ʖ(ȼ,ə);ʖ(Ƚ,ɛ
-);}}if(Ɍ==18){if(enableIceBalancing)ʬ();}if(Ɍ==19){if(enableUraniumBalancing){á("uraniumBalancing","true");Č();}else if(!
-enableUraniumBalancing&&Þ("uraniumBalancing")=="true"){á("uraniumBalancing","false");foreach(IMyReactor đ in ɢ){đ.UseConveyorSystem=true;}}}Ƶ(
-ȅ[Ɍ]);z();if(Ɍ>=19){Ɍ=0;Ɉ=new HashSet<string>(ɉ);ɉ.Clear();if(Ʉ>0)Ʉ--;if(Ɉ.Count==0)Ĳ=null;}else{Ɍ++;}Ⱦ=Ⱦ>=3?0:Ⱦ+1;}catch
-(NullReferenceException e){Ʉ++;Ɇ=true;Ʌ=e.ToString();ƞ("Execution of script step aborted:\n"+ȅ[Ɍ]+" (ID: "+Ɍ+
-")\n\nCached block not available..");}catch(Exception e){Ʉ++;Ɇ=true;Ʌ=e.ToString();ƞ("Critical error in script step:\n"+ȅ[Ɍ]+" (ID: "+Ɍ+")\n\n"+e);}}bool ǒ
-(string Ǔ){if(Ǔ.Contains("pauseThisPB")){Echo("Script execution paused!\n");var ǔ=Ǔ.Split(';');if(ǔ.Length==3){Echo(
-"Found:");Echo("'"+ǔ[1]+"'");Echo("on grid:");Echo("'"+ǔ[2]+"'");Echo("also running the script.\n");Echo(
-"Type container protection: "+(protectTypeContainers?"ON":"OFF")+"\n");Echo("Everything else is managed by the other script.");}return true;}bool Ǖ=
-true;bool ǖ=true;bool Ǘ=false;if(Ǔ!="reset"&&Ǔ!="msg"){if(!Ǔ.Contains(" on")&&!Ǔ.Contains(" off")&&!Ǔ.Contains(" toggle"))
-return false;if(Ǔ.Contains(" off"))ǖ=false;if(Ǔ.Contains(" toggle"))Ǘ=true;}if(Ǔ=="reset"){Ɵ();return true;}else if(Ǔ=="msg"){
-}else if(Ǔ.StartsWith("balanceTypeContainers")){Ȁ="Balance type containers";if(Ǘ)ǖ=!balanceTypeContainers;
-balanceTypeContainers=ǖ;}else if(Ǔ.StartsWith("showFillLevel")){Ȁ="Show fill level";if(Ǘ)ǖ=!showFillLevel;showFillLevel=ǖ;}else if(Ǔ.
-StartsWith("showNoConveyorTag")){Ȁ="Show no conveyor access";if(Ǘ)ǖ=!showNoConveyorTag;showNoConveyorTag=ǖ;}else if(Ǔ.StartsWith(
-"autoAssignContainers")){Ȁ="Auto assing containers";if(Ǘ)ǖ=!autoAssignContainers;autoAssignContainers=ǖ;}else if(Ǔ.StartsWith(
-"oresIngotsInOne")){Ȁ="Assign ores and ingots as one";if(Ǘ)ǖ=!oresIngotsInOne;oresIngotsInOne=ǖ;}else if(Ǔ.StartsWith(
-"toolsAmmoBottlesInOne")){Ȁ="Assign tools, ammo and bottles as one";if(Ǘ)ǖ=!toolsAmmoBottlesInOne;toolsAmmoBottlesInOne=ǖ;}else if(Ǔ.StartsWith
-("fillBottles")){Ȁ="Fill bottles";if(Ǘ)ǖ=!fillBottles;fillBottles=ǖ;}else if(Ǔ.StartsWith("enableAutocrafting")){Ȁ=
-"Autocrafting";if(Ǘ)ǖ=!enableAutocrafting;enableAutocrafting=ǖ;}else if(Ǔ.StartsWith("enableAutodisassembling")){Ȁ="Autodisassembling"
-;if(Ǘ)ǖ=!enableAutodisassembling;enableAutodisassembling=ǖ;}else if(Ǔ.StartsWith("headerOnEveryScreen")){Ȁ=
-"Show header on every autocrafting screen";if(Ǘ)ǖ=!headerOnEveryScreen;headerOnEveryScreen=ǖ;}else if(Ǔ.StartsWith("sortAssemblerQueue")){Ȁ="Sort assembler queue"
-;if(Ǘ)ǖ=!sortAssemblerQueue;sortAssemblerQueue=ǖ;}else if(Ǔ.StartsWith("enableBasicIngotCrafting")){Ȁ=
-"Basic ingot crafting";if(Ǘ)ǖ=!enableBasicIngotCrafting;enableBasicIngotCrafting=ǖ;}else if(Ǔ.StartsWith("disableBasicAutocrafting")){Ȁ=
-"Disable autocrafting in survival kits";if(Ǘ)ǖ=!disableBasicAutocrafting;disableBasicAutocrafting=ǖ;}else if(Ǔ.StartsWith("allowSpecialSteal")){Ȁ=
-"Allow special container steal";if(Ǘ)ǖ=!allowSpecialSteal;allowSpecialSteal=ǖ;}else if(Ǔ.StartsWith("enableOreBalancing")){Ȁ="Ore balancing";if(Ǘ)ǖ=!
-enableOreBalancing;enableOreBalancing=ǖ;}else if(Ǔ.StartsWith("enableScriptRefineryFilling")){Ȁ="Script assisted refinery filling";if(Ǘ)ǖ=
-!enableScriptRefineryFilling;enableScriptRefineryFilling=ǖ;}else if(Ǔ.StartsWith("sortRefiningQueue")){Ȁ=
-"Sort refinery queue";if(Ǘ)ǖ=!sortRefiningQueue;sortRefiningQueue=ǖ;}else if(Ǔ.StartsWith("enableIceBalancing")){Ȁ="Ice balancing";if(Ǘ)ǖ=!
-enableIceBalancing;enableIceBalancing=ǖ;}else if(Ǔ.StartsWith("fillOfflineGenerators")){Ȁ="Fill offline O2/H2 generators";if(Ǘ)ǖ=!
-fillOfflineGenerators;fillOfflineGenerators=ǖ;}else if(Ǔ.StartsWith("enableUraniumBalancing")){Ȁ="Uranium balancing";if(Ǘ)ǖ=!
-enableUraniumBalancing;enableUraniumBalancing=ǖ;}else if(Ǔ.StartsWith("fillOfflineReactors")){Ȁ="Fill offline reactors";if(Ǘ)ǖ=!
-fillOfflineReactors;fillOfflineReactors=ǖ;}else if(Ǔ.StartsWith("enableAssemblerCleanup")){Ȁ="Assembler cleanup";if(Ǘ)ǖ=!
-enableAssemblerCleanup;enableAssemblerCleanup=ǖ;}else if(Ǔ.StartsWith("enableInternalSorting")){Ȁ="Internal sorting";if(Ǘ)ǖ=!
-enableInternalSorting;enableInternalSorting=ǖ;}else if(Ǔ.StartsWith("protectTypeContainers")){Ȁ="Protect type containers";if(Ǘ)ǖ=!
-protectTypeContainers;protectTypeContainers=ǖ;}else{Ǖ=false;}if(Ǖ){TimeSpan ǘ=DateTime.Now-ȃ;if(ȁ=="")ȁ=Ȁ+" temporarily "+(ǖ?"enabled":
-"disabled")+"!\n";Echo(ȁ);Echo("Continuing in "+Math.Ceiling(3-ǘ.TotalSeconds)+" seconds..");Ȃ="msg";if(ǘ.TotalSeconds>=3){Ȁ="";ȁ=
-"";Ȃ="";}}return Ǖ;}void Ǚ(){List<IMyProgrammableBlock>ǚ=new List<IMyProgrammableBlock>();GridTerminalSystem.
-GetBlocksOfType(ǚ,Ǜ=>Ǜ!=Me);if(Ȃ.StartsWith("pauseThisPB")||Ȃ==""){Ȃ="";foreach(var ǜ in ǚ){if(ǜ.CustomData.Contains(ǽ)||(ǜ.CustomData.
-Contains(Ǿ)&&V(ǜ)<V(Me))){Ȃ="pauseThisPB;"+ǜ.CustomName+";"+ǜ.CubeGrid.CustomName;foreach(var N in ȶ){if(protectTypeContainers&&
-!N.CustomName.Contains(ǿ)&&N.IsSameConstructAs(Me))N.CustomName=ǿ+N.CustomName;}return;}}if(Ȃ==""){foreach(var N in ȷ){N.
-CustomName=N.CustomName.Replace(ǿ,"");}}}}void ǝ(){ɥ.Clear();GridTerminalSystem.GetBlocksOfType<IMyShipConnector>(ȹ,ś=>ś.
-IsSameConstructAs(Me)&&ś.CustomName.Contains(noSortingKeyword));if(ȹ.Count>0){foreach(var Ǟ in ȹ){if(Ǟ.Status!=MyShipConnectorStatus.
-Connected)continue;ɥ.Add(Ǟ.OtherConnector.CubeGrid);}}}void ǟ(){if(ɰ!=null){try{ɰ=ɯ.GetInventory(0);}catch{ɰ=null;}}if(ɰ==null){
-try{foreach(var N in ȶ){foreach(var I in Ȳ){if(N==I)continue;if(N.GetInventory(0).IsConnectedTo(I.GetInventory(0))){ɯ=ȶ[0];
-ɰ=ɯ.GetInventory(0);return;}}}}catch{ɰ=null;}}}bool Ǡ(IMyTerminalBlock I){if(ƻ(30)){ƞ(
-"Your grid is too big!\nNot all blocks could be indexed!");return false;}if(!I.HasInventory)return false;if(I.GetType().ToString().Contains("Weapon"))return false;foreach(var µ
-in ɥ){if(I.CubeGrid.IsSameConstructAs(µ))return false;}string ǡ=I.CustomName;if(ǡ.Contains(ǿ)){ȷ.Add(I);return false;}bool
-Ǣ=false,ǣ=ǡ.Contains(lockedContainerKeyword),Ǵ=ǡ.Contains(manualMachineKeyword),Ǥ=ǡ.Contains(hiddenContainerKeyword),Ȇ=ǡ.
-Contains(learnKeyword)||ǡ.Contains(learnManyKeyword),ȗ=true,Ș=false;if(!Ǥ)Ȳ.Add(I);if(ɰ!=null){if(!I.GetInventory(0).
-IsConnectedTo(ɰ)){ȗ=false;}}if(!ȗ){if(showNoConveyorTag)ȝ(I,"[No Conveyor]");return false;}else{ȝ(I,"[No Conveyor]",false);}if(ǡ.
-Contains(oreContainerKeyword)){ɦ.Add(I);Ș=true;}if(ǡ.Contains(ingotContainerKeyword)){ɧ.Add(I);Ș=true;}if(ǡ.Contains(
-componentContainerKeyword)){ɨ.Add(I);Ș=true;}if(ǡ.Contains(toolContainerKeyword)){ɩ.Add(I);Ș=true;}if(ǡ.Contains(ammoContainerKeyword)){ɪ.Add(I);
-Ș=true;}if(ǡ.Contains(bottleContainerKeyword)){ɫ.Add(I);Ș=true;}if(ǡ.Contains(specialContainerKeyword)){ɭ.Add(I);if(I.
-CustomData.Length<200)ä(I);Ǣ=true;}if(Ș)ȶ.Add(I);if(I is IMyRefinery){if(I.IsSameConstructAs(Me)&&!Ǣ&&!Ǵ&&I.IsWorking){(I as
-IMyRefinery).UseConveyorSystem=true;Ⱥ.Add(I as IMyRefinery);if(I.BlockDefinition.SubtypeId=="Blast Furnace"){Ƚ.Add(I as IMyRefinery
-);}else{ȼ.Add(I as IMyRefinery);}}if(!ǣ)ȱ.Add(I as IMyRefinery);}else if(I is IMyAssembler){if(I.IsSameConstructAs(Me)&&!
-Ǵ&&!Ȇ&&I.IsWorking){ɝ.Add(I as IMyAssembler);if(I.BlockDefinition.SubtypeId.Contains("Survival"))ɠ.Add(I as IMyAssembler)
-;}if(!ǣ&&!Ȇ)ɞ.Add(I as IMyAssembler);if(Ȇ)ɟ.Add(I as IMyAssembler);}else if(I is IMyGasGenerator){if(!Ǣ&&!Ǵ&&I.
-IsFunctional){if(fillOfflineGenerators&&!(I as IMyGasGenerator).Enabled){ɡ.Add(I as IMyGasGenerator);}else if((I as IMyGasGenerator)
-.Enabled){ɡ.Add(I as IMyGasGenerator);}}}else if(I is IMyReactor){if(!Ǣ&&!Ǵ&&I.IsFunctional){if(fillOfflineReactors&&!(I
-as IMyReactor).Enabled){ɢ.Add(I as IMyReactor);}else if((I as IMyReactor).Enabled){ɢ.Add(I as IMyReactor);}}}else if(I is
-IMyCargoContainer){if(I.IsSameConstructAs(Me)&&!Ș&&!ǣ&&!Ǣ)ȸ.Add(I);}if(I.InventoryCount==1&&!Ǣ&&!ǣ&&!(I is IMyReactor)){ȴ.Add(I);if(!I.
-BlockDefinition.TypeIdString.Contains("Oxygen"))ȵ.Add(I);}return false;}void ș(){ǝ();ǟ();try{for(int X=0;X<ɭ.Count;X++){if(!ɭ[X].
-CustomName.Contains(specialContainerKeyword))ɭ[X].CustomData="";}}catch{}ȶ.Clear();ɦ.Clear();ɧ.Clear();ɨ.Clear();ɩ.Clear();ɪ.Clear
-();ɫ.Clear();ɭ.Clear();ȸ.Clear();ȷ.Clear();Ȳ.Clear();ȴ.Clear();ȵ.Clear();Ⱥ.Clear();ȼ.Clear();Ƚ.Clear();ȱ.Clear();ɝ.Clear(
-);ɠ.Clear();ɞ.Clear();ɡ.Clear();ɢ.Clear();GridTerminalSystem.GetBlocksOfType<IMyTerminalBlock>(null,Ǡ);ț(ɦ);ț(ɧ);ț(ɨ);ț(ɩ
-);ț(ɪ);ț(ɫ);ț(ɭ);ț(ȵ);if(disableBasicAutocrafting&&ɝ.Count!=ɠ.Count)ɝ.RemoveAll(ğ=>ğ.BlockDefinition.SubtypeId.Contains(
-"Survival"));if(fillBottles){ȴ.Sort((Ț,ŏ)=>ŏ.BlockDefinition.TypeIdString.Contains("Oxygen").CompareTo(Ț.BlockDefinition.
-TypeIdString.Contains("Oxygen")));}}void ț(List<IMyTerminalBlock>Ȝ){if(Ȝ.Count>=2)Ȝ.Sort((Ț,ŏ)=>V(Ț).CompareTo(V(ŏ)));}void ȝ(
-IMyTerminalBlock I,string Ȟ,bool ȟ=true){if(ȟ){if(I.CustomName.Contains(Ȟ))return;I.CustomName+=" "+Ȟ;}else{if(!I.CustomName.Contains(Ȟ)
-)return;I.CustomName=I.CustomName.Replace(" "+Ȟ,"").Replace(Ȟ,"").TrimEnd(' ');}}void ȡ(){bool Ȯ=false;string Ȣ=Þ(
-"oreContainer");string ȣ=Þ("ingotContainer");string Ȥ=Þ("componentContainer");string ȥ=Þ("toolContainer");string Ȧ=Þ("ammoContainer");
-string ȧ=Þ("bottleContainer");string Ȩ=Þ("lockedContainer");string ȩ=Þ("specialContainer");if(oreContainerKeyword!=Ȣ){Ȯ=true;}
-else if(ingotContainerKeyword!=ȣ){Ȯ=true;}else if(componentContainerKeyword!=Ȥ){Ȯ=true;}else if(toolContainerKeyword!=ȥ){Ȯ=
-true;}else if(ammoContainerKeyword!=Ȧ){Ȯ=true;}else if(bottleContainerKeyword!=ȧ){Ȯ=true;}else if(lockedContainerKeyword!=Ȩ)
-{Ȯ=true;}else if(specialContainerKeyword!=ȩ){Ȯ=true;}if(Ȯ){for(int X=0;X<Ȳ.Count;X++){if(Ȳ[X].CustomName.Contains(Ȣ)){Ȳ[X
-].CustomName=Ȳ[X].CustomName.Replace(Ȣ,oreContainerKeyword);}if(Ȳ[X].CustomName.Contains(ȣ)){Ȳ[X].CustomName=Ȳ[X].
-CustomName.Replace(ȣ,ingotContainerKeyword);}if(Ȳ[X].CustomName.Contains(Ȥ)){Ȳ[X].CustomName=Ȳ[X].CustomName.Replace(Ȥ,
-componentContainerKeyword);}if(Ȳ[X].CustomName.Contains(ȥ)){Ȳ[X].CustomName=Ȳ[X].CustomName.Replace(ȥ,toolContainerKeyword);}if(Ȳ[X].CustomName.
-Contains(Ȧ)){Ȳ[X].CustomName=Ȳ[X].CustomName.Replace(Ȧ,ammoContainerKeyword);}if(Ȳ[X].CustomName.Contains(ȧ)){Ȳ[X].CustomName=Ȳ[
-X].CustomName.Replace(ȧ,bottleContainerKeyword);}if(Ȳ[X].CustomName.Contains(Ȩ)){Ȳ[X].CustomName=Ȳ[X].CustomName.Replace(
-Ȩ,lockedContainerKeyword);}if(Ȳ[X].CustomName.Contains(ȩ)){Ȳ[X].CustomName=Ȳ[X].CustomName.Replace(ȩ,
-specialContainerKeyword);}}á("oreContainer",oreContainerKeyword);á("ingotContainer",ingotContainerKeyword);á("componentContainer",
-componentContainerKeyword);á("toolContainer",toolContainerKeyword);á("ammoContainer",ammoContainerKeyword);á("bottleContainer",
-bottleContainerKeyword);á("lockedContainer",lockedContainerKeyword);á("specialContainer",specialContainerKeyword);}}void Ȫ(){for(int X=0;X<ȸ.
-Count;X++){bool ȫ=false;bool Ȭ=false;string ȭ=ȸ[X].CustomName;string ȯ="";if(ɦ.Count==0||ɮ=="Ore"){if(oresIngotsInOne){Ȭ=true
-;}else{ȸ[X].CustomName+=" "+oreContainerKeyword;ɦ.Add(ȸ[X]);ȯ="Ores";}}else if(ɧ.Count==0||ɮ=="Ingot"){if(oresIngotsInOne
-){Ȭ=true;}else{ȸ[X].CustomName+=" "+ingotContainerKeyword;ɧ.Add(ȸ[X]);ȯ="Ingots";}}else if(ɨ.Count==0||ɮ=="Component"){ȸ[
-X].CustomName+=" "+componentContainerKeyword;ɨ.Add(ȸ[X]);ȯ="Components";}else if(ɩ.Count==0||ɮ=="PhysicalGunObject"){if(
-toolsAmmoBottlesInOne){ȫ=true;}else{ȸ[X].CustomName+=" "+toolContainerKeyword;ɩ.Add(ȸ[X]);ȯ="Tools";}}else if(ɪ.Count==0||ɮ=="AmmoMagazine"){
-if(toolsAmmoBottlesInOne){ȫ=true;}else{ȸ[X].CustomName+=" "+ammoContainerKeyword;ɪ.Add(ȸ[X]);ȯ="Ammo";}}else if(ɫ.Count==0
-||ɮ=="OxygenContainerObject"||ɮ=="GasContainerObject"){if(toolsAmmoBottlesInOne){ȫ=true;}else{ȸ[X].CustomName+=" "+
-bottleContainerKeyword;ɫ.Add(ȸ[X]);ȯ="Bottles";}}if(Ȭ){ȸ[X].CustomName+=" "+oreContainerKeyword+" "+ingotContainerKeyword;ɦ.Add(ȸ[X]);ɧ.Add(ȸ[
-X]);ȯ="Ores and Ingots";}if(ȫ){ȸ[X].CustomName+=" "+toolContainerKeyword+" "+ammoContainerKeyword+" "+
-bottleContainerKeyword;ɩ.Add(ȸ[X]);ɪ.Add(ȸ[X]);ɫ.Add(ȸ[X]);ȯ="Tools, Ammo and Bottles";}if(ȯ!=""){ɜ="Assigned '"+ȭ+
-"' as a new container for type '"+ȯ+"'.";}ɮ="";}}void Ƞ(){for(int X=0;X<Ȳ.Count;X++){string ǡ=Ȳ[X].CustomName;string Ȉ=ǡ.ToLower();List<string>ȉ=new List
-<string>();if(Ȉ.Contains(oreContainerKeyword.ToLower())&&!ǡ.Contains(oreContainerKeyword))ȉ.Add(oreContainerKeyword);if(Ȉ
-.Contains(ingotContainerKeyword.ToLower())&&!ǡ.Contains(ingotContainerKeyword))ȉ.Add(ingotContainerKeyword);if(Ȉ.Contains
-(componentContainerKeyword.ToLower())&&!ǡ.Contains(componentContainerKeyword))ȉ.Add(componentContainerKeyword);if(Ȉ.
-Contains(toolContainerKeyword.ToLower())&&!ǡ.Contains(toolContainerKeyword))ȉ.Add(toolContainerKeyword);if(Ȉ.Contains(
-ammoContainerKeyword.ToLower())&&!ǡ.Contains(ammoContainerKeyword))ȉ.Add(ammoContainerKeyword);if(Ȉ.Contains(bottleContainerKeyword.ToLower(
-))&&!ǡ.Contains(bottleContainerKeyword))ȉ.Add(bottleContainerKeyword);if(Ȉ.Contains(lockedContainerKeyword.ToLower())&&!ǡ
-.Contains(lockedContainerKeyword))ȉ.Add(lockedContainerKeyword);if(Ȉ.Contains(hiddenContainerKeyword.ToLower())&&!ǡ.
-Contains(hiddenContainerKeyword))ȉ.Add(hiddenContainerKeyword);if(Ȉ.Contains(specialContainerKeyword.ToLower())&&!ǡ.Contains(
-specialContainerKeyword))ȉ.Add(specialContainerKeyword);if(Ȉ.Contains(noSortingKeyword.ToLower())&&!ǡ.Contains(noSortingKeyword))ȉ.Add(
-noSortingKeyword);if(Ȉ.Contains(manualMachineKeyword.ToLower())&&!ǡ.Contains(manualMachineKeyword))ȉ.Add(manualMachineKeyword);if(Ȉ.
-Contains(autocraftingKeyword.ToLower())&&!ǡ.Contains(autocraftingKeyword))ȉ.Add(autocraftingKeyword);if(Ȉ.Contains(
-assembleKeyword.ToLower())&&!ǡ.Contains(assembleKeyword))ȉ.Add(assembleKeyword);if(Ȉ.Contains(disassembleKeyword.ToLower())&&!ǡ.
-Contains(disassembleKeyword))ȉ.Add(disassembleKeyword);if(Ȉ.Contains(learnKeyword.ToLower())&&!ǡ.Contains(learnKeyword))ȉ.Add(
-learnKeyword);if(Ȉ.Contains(learnManyKeyword.ToLower())&&!ǡ.Contains(learnManyKeyword))ȉ.Add(learnManyKeyword);if(Ȉ.Contains(
-inventoryLCDKeyword.ToLower())&&!ǡ.Contains(inventoryLCDKeyword))ȉ.Add(inventoryLCDKeyword);if(Ȉ.Contains(mainLCDKeyword.ToLower())&&!ǡ.
-Contains(mainLCDKeyword))ȉ.Add(mainLCDKeyword);if(Ȉ.Contains(warningsLCDKeyword.ToLower())&&!ǡ.Contains(warningsLCDKeyword))ȉ.
-Add(warningsLCDKeyword);if(Ȉ.Contains(performanceLCDKeyword.ToLower())&&!ǡ.Contains(performanceLCDKeyword))ȉ.Add(
-performanceLCDKeyword);if(Ȉ.Contains("[p")&&!ǡ.Contains("[P"))ȉ.Add("[P");if(Ȉ.Contains("[pmax]")&&!ǡ.Contains("[PMax]"))ȉ.Add("[PMax]");if(Ȉ
-.Contains("[pmin]")&&!ǡ.Contains("[PMin]"))ȉ.Add("[PMin]");foreach(var u in ȉ){Ȳ[X].CustomName=System.Text.
-RegularExpressions.Regex.Replace(Ȳ[X].CustomName,u,u,System.Text.RegularExpressions.RegexOptions.IgnoreCase);ɜ="Corrected name\nof: '"+ǡ+
-"'\nto: '"+Ȳ[X].CustomName+"'";}}List<IMyTextPanel>ƈ=new List<IMyTextPanel>();GridTerminalSystem.GetBlocksOfType(ƈ);for(int X=0;X<
-ƈ.Count;X++){string ǡ=ƈ[X].CustomName;string Ȉ=ǡ.ToLower();List<string>ȉ=new List<string>();if(Ȉ.Contains(mainLCDKeyword.
-ToLower())&&!ǡ.Contains(mainLCDKeyword))ȉ.Add(mainLCDKeyword);if(Ȉ.Contains(inventoryLCDKeyword.ToLower())&&!ǡ.Contains(
-inventoryLCDKeyword))ȉ.Add(inventoryLCDKeyword);if(Ȉ.Contains(warningsLCDKeyword.ToLower())&&!ǡ.Contains(warningsLCDKeyword))ȉ.Add(
-warningsLCDKeyword);if(Ȉ.Contains(performanceLCDKeyword.ToLower())&&!ǡ.Contains(performanceLCDKeyword))ȉ.Add(performanceLCDKeyword);
-foreach(var u in ȉ){ƈ[X].CustomName=System.Text.RegularExpressions.Regex.Replace(ƈ[X].CustomName,u,u,System.Text.
-RegularExpressions.RegexOptions.IgnoreCase);ɜ="Corrected name\nof: '"+ǡ+"'\nto: '"+ƈ[X].CustomName+"'";}}}void Ȋ(){if(ɲ==0)ȋ(ȇ,ɦ,
-oreContainerKeyword);if(ɲ==1)ȋ(Ǧ,ɧ,ingotContainerKeyword);if(ɲ==2)ȋ(ǧ,ɨ,componentContainerKeyword);if(ɲ==3)ȋ(ǫ,ɩ,toolContainerKeyword);if(ɲ
-==4)ȋ(Ǩ,ɪ,ammoContainerKeyword);if(ɲ==5)ȋ(ǩ,ɫ,bottleContainerKeyword);if(ɲ==6)ȋ(Ǫ,ɫ,bottleContainerKeyword);ɲ++;if(ɲ>6)ɲ=0
-;}void ȋ(string Ȍ,List<IMyTerminalBlock>ȍ,string Ȏ){if(ȍ.Count==0){ƞ("There are no containers for type '"+Ȏ+
-"'!\nBuild new ones or add the tag to existing ones!");ɮ=Ȍ;return;}IMyTerminalBlock Á=null;int ȕ=int.MaxValue;string ȏ=
-"\nhas a different owner/faction!\nCan't move items from there!";for(int X=0;X<ȍ.Count;X++){if(Ȍ==ǩ&&ȍ[X].BlockDefinition.TypeIdString.Contains("OxygenTank")&&ȍ[X].BlockDefinition.
-SubtypeId.Contains("Hydrogen")){continue;}else if(Ȍ==Ǫ&&ȍ[X].BlockDefinition.TypeIdString.Contains("OxygenTank")&&!ȍ[X].
-BlockDefinition.SubtypeId.Contains("Hydrogen")){continue;}var U=ȍ[X].GetInventory(0);if((float)U.CurrentVolume<(float)U.MaxVolume*0.98f
-){Á=ȍ[X];ȕ=V(ȍ[X]);break;}}if(Á==null){ƞ("All containers for type '"+Ȏ+
-"' are full!\nYou should build new cargo containers!");ɮ=Ȍ;return;}IMyTerminalBlock Ȑ=null;if(fillBottles&&(Ȍ==ǩ||Ȍ==Ǫ)){Ȑ=ȑ(Ȍ);}for(int X=0;X<ȴ.Count;X++){if(ȴ[X]==Á||(ȴ[X]
-.CustomName.Contains(Ȏ)&&V(ȴ[X])<=ȕ)||(Ȍ=="Ore"&&ȴ[X].GetType().ToString().Contains("MyGasGenerator"))){continue;}if(ȴ[X]
-.CustomName.Contains(Ȏ)&&balanceTypeContainers&&!ȴ[X].BlockDefinition.TypeIdString.Contains("OxygenGenerator")&&!ȴ[X].
-BlockDefinition.TypeIdString.Contains("OxygenTank"))continue;if(ȴ[X].GetOwnerFactionTag()!=Me.GetOwnerFactionTag()){ƞ("'"+ȴ[X].
-CustomName+"'"+ȏ);continue;}if(Ȑ!=null){if(!ȴ[X].BlockDefinition.TypeIdString.Contains("Oxygen")){Ê(Ȍ,ȴ[X],0,Ȑ,0);continue;}}Ê(Ȍ,ȴ
-[X],0,Á,0);}for(int X=0;X<ȱ.Count;X++){if(ȱ[X]==Á||(ȱ[X].CustomName.Contains(Ȏ)&&V(ȱ[X])<=ȕ)){continue;}if(ȱ[X].
-GetOwnerFactionTag()!=Me.GetOwnerFactionTag()){ƞ("'"+ȱ[X].CustomName+"'"+ȏ);continue;}Ê(Ȍ,ȱ[X],1,Á,0);}for(int X=0;X<ɞ.Count;X++){if(ɞ[X].
-Mode==MyAssemblerMode.Disassembly||ɞ[X]==Á||(ɞ[X].CustomName.Contains(Ȏ)&&V(ɞ[X])<=ȕ)){continue;}if(ɞ[X].GetOwnerFactionTag(
-)!=Me.GetOwnerFactionTag()){ƞ("'"+ɞ[X].CustomName+"'"+ȏ);continue;}if(Ȑ!=null){Ê(Ȍ,ɞ[X],1,Ȑ,0);continue;}Ê(Ȍ,ɞ[X],1,Á,0);
-}if(!ƻ())ɲ++;}IMyTerminalBlock ȑ(string Ȍ){List<IMyGasTank>Ȓ=new List<IMyGasTank>();GridTerminalSystem.GetBlocksOfType<
-IMyGasTank>(Ȓ,ȓ=>ȓ.IsSameConstructAs(Me)&&!ȓ.CustomName.Contains(specialContainerKeyword)&&!ȓ.CustomName.Contains(
-lockedContainerKeyword)&&ȓ.IsWorking);if(Ȍ==ǩ)Ȓ.RemoveAll(ȓ=>ȓ.BlockDefinition.SubtypeId.Contains("Hydrogen"));if(Ȍ==Ǫ)Ȓ.RemoveAll(ȓ=>!ȓ.
-BlockDefinition.SubtypeId.Contains("Hydrogen"));foreach(var Ȕ in Ȓ){if(Ȕ.FilledRatio>0){Ȕ.AutoRefillBottles=true;return Ȕ;}}List<
-IMyGasGenerator>Ȼ=ɡ.Where(Ȗ=>Ȗ.IsSameConstructAs(Me)&&Ȗ.Enabled==true).ToList();MyDefinitionId ɾ=MyDefinitionId.Parse(ǥ+ȇ+"/Ice");
-foreach(var ˉ in Ȼ){if(G(ɾ,ˉ)>0){ˉ.AutoRefill=true;return ˉ;}}return null;}void ˊ(){char ˋ='0';char ˌ='0';char[]ˍ={'A','N','T',
-'X'};char[]ˎ={'a','d'};if(sortingPattern.Length==2){ˋ=sortingPattern[0];ˌ=sortingPattern[1];}ȳ=new List<IMyTerminalBlock>(ȴ
-);ȳ.AddRange(ɭ);if(enableInternalSorting){if(ˋ.ToString().IndexOfAny(ˍ)<0||ˌ.ToString().IndexOfAny(ˎ)<0){ƞ(
-"You provided the invalid sorting pattern '"+sortingPattern+"'!\nCan't sort the inventories!");return;}}else{ȳ=ȳ.FindAll(X=>X.CustomName.ToLower().Contains("(sort:"
-));}for(var ƃ=ɳ;ƃ<ȳ.Count;ƃ++){if(ƻ())return;if(ɳ>=ȳ.Count-1){ɳ=0;}else{ɳ++;}var U=ȳ[ƃ].GetInventory(0);var Æ=new List<
-MyInventoryItem>();U.GetItems(Æ);if(Æ.Count>200)continue;char ˏ=ˋ;char ː=ˌ;string ˑ=System.Text.RegularExpressions.Regex.Match(ȳ[ƃ].
-CustomName,@"(\(sort:)(.{2})",System.Text.RegularExpressions.RegexOptions.IgnoreCase).Groups[2].Value;if(ˑ.Length==2){ˋ=ˑ[0];ˌ=ˑ[1
-];if(ˋ.ToString().IndexOfAny(ˍ)<0||ˌ.ToString().IndexOfAny(ˎ)<0){ƞ("You provided an invalid sorting pattern in\n'"+ȳ[ƃ].
-CustomName+"'!\nUsing global pattern!");ˋ=ˏ;ˌ=ː;}}var ˠ=new List<MyInventoryItem>();U.GetItems(ˠ);if(ˋ=='A'){if(ˌ=='d'){ˠ.Sort((Ț,
-ŏ)=>ŏ.Amount.ToIntSafe().CompareTo(Ț.Amount.ToIntSafe()));}else{ˠ.Sort((Ț,ŏ)=>Ț.Amount.ToIntSafe().CompareTo(ŏ.Amount.
-ToIntSafe()));}}else if(ˋ=='N'){if(ˌ=='d'){ˠ.Sort((Ț,ŏ)=>ŏ.Type.SubtypeId.ToString().CompareTo(Ț.Type.SubtypeId.ToString()));}
-else{ˠ.Sort((Ț,ŏ)=>Ț.Type.SubtypeId.ToString().CompareTo(ŏ.Type.SubtypeId.ToString()));}}else if(ˋ=='T'){if(ˌ=='d'){ˠ.Sort((
-Ț,ŏ)=>ŏ.Type.ToString().CompareTo(Ț.Type.ToString()));}else{ˠ.Sort((Ț,ŏ)=>Ț.Type.ToString().CompareTo(ŏ.Type.ToString()))
-;}}else if(ˋ=='X'){if(ˌ=='d'){ˠ.Sort((Ț,ŏ)=>(ŏ.Type.TypeId.ToString()+ŏ.Amount.ToIntSafe().ToString(@"000000000")).
-CompareTo((Ț.Type.TypeId.ToString()+Ț.Amount.ToIntSafe().ToString(@"000000000"))));}else{ˠ.Sort((Ț,ŏ)=>(Ț.Type.TypeId.ToString()+
-Ț.Amount.ToIntSafe().ToString(@"000000000")).CompareTo((ŏ.Type.TypeId.ToString()+ŏ.Amount.ToIntSafe().ToString(
-@"000000000"))));}}if(ˠ.SequenceEqual(Æ,new ŕ()))continue;foreach(var u in ˠ){string ˡ=u.ToString();for(int X=0;X<Æ.Count;X++){if(Æ[
-X].ToString()==ˡ){U.TransferItemTo(U,X,Æ.Count,false);Æ.Clear();U.GetItems(Æ);break;}}}ˋ=ˏ;ˌ=ː;}}void ˈ(){for(int ƃ=ɴ;ƃ<ɭ
-.Count;ƃ++){if(ƻ())return;ɴ++;ä(ɭ[ƃ]);int J=0;if(ɭ[ƃ].BlockDefinition.SubtypeId.Contains("Assembler")){IMyAssembler Ā=ɭ[ƃ
-]as IMyAssembler;if(Ā.Mode==MyAssemblerMode.Disassembly)J=1;}var Ð=ɭ[ƃ].CustomData.Split('\n');List<string>ʹ=new List<
-string>();foreach(var Ñ in Ð){if(!Ñ.Contains("="))continue;MyDefinitionId H;double ʺ=0;var ʻ=Ñ.Split('=');if(ʻ.Length>=2){if(!
-MyDefinitionId.TryParse(ǥ+ʻ[0],out H))continue;double.TryParse(ʻ[1],out ʺ);if(ʻ[1].ToLower().Contains("all")){ʺ=int.MaxValue;}}else{
-continue;}double ʼ=G(H,ɭ[ƃ],J);double ʒ=0;if(ʺ>=0){ʒ=ʺ-ʼ;}else{ʒ=Math.Abs(ʺ)-ʼ;}if(ʒ>=1&&ʺ>=0){var U=ɭ[ƃ].GetInventory(J);if((
-float)U.CurrentVolume>(float)U.MaxVolume*0.98f)continue;if(ʒ>G(H)&&ʺ!=int.MaxValue){ʹ.Add(ʒ-G(H)+" "+H.SubtypeName);}
-IMyTerminalBlock M=null;if(allowSpecialSteal){M=K(H,true,ɭ[ƃ]);}else{M=K(H);}if(M!=null){Ê(H.ToString(),M,0,ɭ[ƃ],J,ʒ,true);}}else if(ʒ<0
-){IMyTerminalBlock Á=O(ɭ[ƃ],ȸ);if(Á!=null)Ê(H.ToString(),ɭ[ƃ],J,Á,0,Math.Abs(ʒ),true);}}if(ʹ.Count>0){ƞ(ɭ[ƃ].CustomName+
-"\nis missing the following items to match its quota:\n"+String.Join(", ",ʹ));}}ɴ=0;}void ʽ(List<IMyTerminalBlock>ó){foreach(var N in ó){string ʾ=N.CustomName;string ʿ="";var ˀ
-=System.Text.RegularExpressions.Regex.Match(ʾ,@"\(\d+\.?\d*\%\)").Value;if(ˀ!=""){ʿ=ʾ.Replace(ˀ,"").TrimEnd(' ');}else{ʿ=
-ʾ;}var U=N.GetInventory(0);string ǋ=((float)U.CurrentVolume).Ű((float)U.MaxVolume);if(showFillLevel){ʿ+=" ("+ǋ+")";ʿ=ʿ.
-Replace("  "," ");}if(ʿ!=ʾ)N.CustomName=ʿ;}}StringBuilder ˁ(){if(ɣ.Count>1){string ˆ=@"("+autocraftingKeyword+@" *)(\d*)";ɣ.
-Sort((Ț,ŏ)=>System.Text.RegularExpressions.Regex.Match(Ț.CustomName,ˆ).Groups[2].Value.CompareTo(System.Text.
-RegularExpressions.Regex.Match(ŏ.CustomName,ˆ).Groups[2].Value));}StringBuilder û=new StringBuilder();if(!ɣ[0].GetText().Contains(
-"Isys/Dori Autocrafting")){ɣ[0].Font=defaultFont;ɣ[0].FontSize=defaultFontSize;}foreach(var e in ɣ){û.Append(e.GetText()+"\n");e.
-WritePublicTitle("Craft item manually once to show up here");e.FontSize=ɣ[0].FontSize;e.Font=ɣ[0].Font;e.Alignment=VRage.Game.GUI.
-TextPanel.TextAlignment.LEFT;e.ContentType=VRage.Game.GUI.TextPanel.ContentType.TEXT_AND_IMAGE;}List<string>ˇ=û.ToString().Split(
-'\n').ToList();List<string>Ð=ɣ[0].CustomData.Split('\n').ToList();ˇ.RemoveAll(Ñ=>Ñ.IndexOfAny(ɔ)<=0);foreach(var Ë in ɤ){
-bool ˢ=false;foreach(var Ñ in ˇ){string Ί=Ñ.Remove(Ñ.IndexOf(" "));if(Ί==Ë){ˢ=true;break;}}foreach(var Ñ in Ð){if(Ñ==Ë){ˢ=
-true;break;}}if(!ˢ){MyDefinitionId H=ǃ(Ë);double Ό=Math.Ceiling(G(H));û.Append("\n"+Ë+" "+Ό+" = "+Ό);}}List<string>ˣ=û.
-ToString().Split('\n').ToList();StringBuilder Ż=new StringBuilder();ˣ.RemoveAll(Ñ=>Ñ.IndexOfAny(ɔ)<=0);try{IOrderedEnumerable<
-string>Ύ;Ύ=ˣ.OrderBy(Ț=>Ț.Substring(0,Ț.IndexOf(" ")));foreach(var Ñ in Ύ){bool Ώ=false;string Ë=Ñ.Remove(Ñ.IndexOf(" "));
-string ΐ=Ñ.Replace(Ë,"");foreach(var u in ɤ){if(u==Ë){Ώ=true;break;}}if(Ώ)Ż.Append(Ë+ΐ+"\n");}}catch{}return Ż;}void Α(
-StringBuilder û){if(û.Length==0){û.Append("Autocrafting error!\n\nNo items for crafting available!\n\nIf you hid all items, check the custom data of the first autocrafting panel and reenable some of them.\n\nOtherwise, store or build new items manually!"
-);û=ɣ[0].Ŋ(û,2,false);ɣ[0].WriteText(û);return;}var Ĥ=û.ToString().TrimEnd('\n').Split('\n');int ĥ=Ĥ.Length;int Ħ=0;float
-Γ=0;foreach(var e in ɣ){float ŵ=e.Ń();int ħ=e.ľ();int Ĩ=0;List<string>Ż=new List<string>();if(e==ɣ[0]||
-headerOnEveryScreen){string Δ=ɒ;if(headerOnEveryScreen&&ɣ.Count>1){Δ+=" "+(ɣ.IndexOf(e)+1)+"/"+ɣ.Count;try{Δ+=" ["+Ĥ[Ħ][0]+"-#]";}catch{Δ+=
-" [Empty]";}}Ż.Add(Δ);Ż.Add(e.ń('=',e.Š(Δ)).ToString()+"\n");string Ε="Component ";string Ζ="Current | Wanted ";Γ=e.Š("Wanted ");
-string Ǐ=e.ń(' ',ŵ-e.Š(Ε)-e.Š(Ζ)).ToString();Ż.Add(Ε+Ǐ+Ζ+"\n");Ĩ=5;}while((Ħ<ĥ&&Ĩ<ħ)||(e==ɣ[ɣ.Count-1]&&Ħ<ĥ)){var Ñ=Ĥ[Ħ].Split
-(' ');Ñ[0]+=" ";Ñ[1]=Ñ[1].Replace('$',' ');string Ǐ=e.ń(' ',ŵ-e.Š(Ñ[0])-e.Š(Ñ[1])-Γ).ToString();string Η=Ñ[0]+Ǐ+Ñ[1]+Ñ[2]
-;Ż.Add(Η);Ħ++;Ĩ++;}if(headerOnEveryScreen&&ɣ.Count>1){Ż[0]=Ż[0].Replace('#',Ĥ[Ħ-1][0]);}e.WriteText(String.Join("\n",Ż));
-}}void Β(){ɣ.Clear();GridTerminalSystem.GetBlocksOfType<IMyTextPanel>(ɣ,e=>e.IsSameConstructAs(Me)&&e.CustomName.Contains
-(autocraftingKeyword));if(ɣ.Count==0)return;if(ɝ.Count==0){ƞ(
-"No assemblers found!\nBuild assemblers to enable autocrafting!");return;}ʞ();List<MyDefinitionId>ͳ=new List<MyDefinitionId>();var ˣ=ˁ().ToString().TrimEnd('\n').Split('\n');
-StringBuilder Ż=new StringBuilder();foreach(var Ñ in ˣ){string Ë="";try{Ë=Ñ.Substring(0,Ñ.IndexOf(" "));}catch{continue;}
-MyDefinitionId H=ǃ(Ë);if(H==null)continue;double ˤ=Math.Ceiling(G(H));string ˬ=Ñ.Substring(Ñ.IndexOfAny(ɔ)+1);double ˮ=0;double.
-TryParse(System.Text.RegularExpressions.Regex.Replace(ˬ,@"\D",""),out ˮ);if(ˬ.Contains("-")){if(!ɣ[0].CustomData.Contains(ɓ))ɣ[0
-].CustomData=ɓ;ɣ[0].CustomData+="\n"+Ë;continue;}Ɛ(H,ˮ);double Ͱ=Math.Abs(ˮ-ˤ);bool ͱ;MyDefinitionId Ó=ƒ(H,out ͱ);double
-Ͳ=Ə(Ó);if(ˤ>=ˮ+ˮ*assembleMargin&&Ͳ>0&&!Ñ.Contains("[D:")){ʮ(Ó);Ͳ=0;ɜ="Removed '"+H.SubtypeId.ToString()+
-"' from the assembling queue.";}if(ˤ<=ˮ-ˮ*disassembleMargin&&Ͳ>0&&Ñ.Contains("[D:")){ʮ(Ó);Ͳ=0;ɜ="Removed '"+H.SubtypeId.ToString()+
-"' from the disassembling queue.";}string Ö="";if(Ͳ>0||Ͱ>0){if(enableAutodisassembling&&ˤ>ˮ+ˮ*disassembleMargin){Ö="$[D:";}else if(enableAutocrafting&&ˤ<
-ˮ-ˮ*assembleMargin){Ö="$[A:";}if(Ö!=""){if(Ͳ==0){Ö+="Wait]";}else{Ö+=Math.Round(Ͳ)+"]";}}}if(!ͱ)Ö="$[NoBP!]";string ª="";
-if(ͱ&&ˬ.Contains("!")){ͳ.Add(Ó);ª="!";}string ʹ="$=$ ";if(ˤ>ˮ)ʹ="$>$ ";if(ˤ<ˮ)ʹ="$<$ ";Ż.Append(Ë+" "+ˤ+Ö+ʹ+ˮ+ª+"\n");if(Ö
-.Contains("[D:Wait]")){ʵ(Ó,Ͱ);}else if(Ö.Contains("[A:Wait]")){ʳ(Ó,Ͱ);ɜ="Queued "+Ͱ+" '"+H.SubtypeId.ToString()+
-"' in the assemblers.";}else if(Ö.Contains("[NoBP!]")&&ˮ>ˤ){ƞ("Can't craft\n'"+H.SubtypeId.ToString()+
-"'\nThere's no blueprint stored for this item!\nTag an assembler with the '"+learnKeyword+"' keyword and queue\nit up about 100 times to learn the blueprint.");}}ʟ();ʱ(ͳ);Α(Ż);}void Ή(){if(Ⱥ.Count
->0)return;MyDefinitionId ʂ=MyDefinitionId.Parse(ǥ+ȇ+"/Stone");MyDefinitionId Ó=MyDefinitionId.Parse(Ǭ+
-"StoneOreToIngotBasic");double Ͷ=G(ʂ);if(Ͷ>0){double ͷ=Math.Floor(Ͷ/500/ɠ.Count);if(ͷ<1)return;foreach(var ͺ in ɠ){if(ͺ.IsQueueEmpty)ͺ.
-AddQueueItem(Ó,ͷ);}}}void ͻ(){if(ɵ==0)ɵ+=ͼ(ɦ,ȇ,true);if(ɵ==1)ɵ+=ͼ(ɧ,Ǧ,true);if(ɵ==2)ɵ+=ͼ(ɨ,ǧ,true);if(ɵ==3)ɵ+=ͼ(ɩ,ǫ,true);if(ɵ==4)ɵ
-+=ͼ(ɪ,Ǩ,true);if(ɵ==5)ɵ+=ͼ(ɫ,"ContainerObject",true);ɵ++;if(ɵ>5)ɵ=0;}int ͼ(List<IMyTerminalBlock>Ȝ,string ͽ="",bool Ά=
-false){if(Ά)Ȝ.RemoveAll(ś=>ś.InventoryCount==2||ś.BlockDefinition.TypeIdString.Contains("OxygenGenerator")||ś.BlockDefinition
-.TypeIdString.Contains("OxygenTank"));if(Ȝ.Count<2){return 1;}Dictionary<MyItemType,double>Έ=new Dictionary<MyItemType,
-double>();for(int X=0;X<Ȝ.Count;X++){var Æ=new List<MyInventoryItem>();Ȝ[X].GetInventory(0).GetItems(Æ);foreach(var u in Æ){if
-(!u.Type.TypeId.ToString().Contains(ͽ))continue;MyItemType H=u.Type;if(Έ.ContainsKey(H)){Έ[H]+=(double)u.Amount;}else{Έ[H
-]=(double)u.Amount;}}}Dictionary<MyItemType,double>ʸ=new Dictionary<MyItemType,double>();foreach(var u in Έ){ʸ[u.Key]=(
-int)(u.Value/Ȝ.Count);}for(int ʍ=0;ʍ<Ȝ.Count;ʍ++){if(ƻ())return 0;var ʎ=new List<MyInventoryItem>();Ȝ[ʍ].GetInventory(0).
-GetItems(ʎ);Dictionary<MyItemType,double>ʏ=new Dictionary<MyItemType,double>();foreach(var u in ʎ){MyItemType H=u.Type;if(ʏ.
-ContainsKey(H)){ʏ[H]+=(double)u.Amount;}else{ʏ[H]=(double)u.Amount;}}double ă=0;foreach(var u in Έ){ʏ.TryGetValue(u.Key,out ă);
-double ʐ=ʸ[u.Key];if(ă<=ʐ+1)continue;for(int ʑ=0;ʑ<Ȝ.Count;ʑ++){if(Ȝ[ʍ]==Ȝ[ʑ])continue;double ć=G(u.Key,Ȝ[ʑ]);if(ć>=ʐ-1)
-continue;double ʒ=ʐ-ć;if(ʒ>ă-ʐ)ʒ=ă-ʐ;if(ʒ>0){ă-=Ê(u.Key.ToString(),Ȝ[ʍ],0,Ȝ[ʑ],0,ʒ,true);if(ă.Ť(ʐ-1,ʐ+1))break;}}}}return ƻ()?0:
-1;}void ʓ(){if(Ⱥ.Count==0)return;if(ɽ==0)ə=ʈ(ɘ,ȼ);if(ɽ==1)ɛ=ʈ(ɘ,Ƚ);if(enableScriptRefineryFilling){if(ɽ==2)ʚ(ȼ,ə);if(ɽ==3
-)ʚ(Ƚ,ɛ);if(ɽ==4)ɿ(ȼ,ə);if(ɽ==5)ɿ(Ƚ,ɛ);if(ɽ==6&&ȼ.Count>0&&Ƚ.Count>0){bool ʔ=false;ʔ=ʅ(ȼ,Ƚ,ə);if(!ʔ)ʅ(Ƚ,ȼ,ɛ);}}else{if(ɽ>1
-)ɽ=6;}ɽ++;if(ɽ>6)ɽ=0;}void ʕ(){if(ɬ==0)ɬ+=ͼ(ȼ.ToList<IMyTerminalBlock>());if(ɬ==1)ɬ+=ͼ(Ƚ.ToList<IMyTerminalBlock>());ɬ++;
-if(ɬ>1)ɬ=0;}void ʖ(List<IMyRefinery>ʜ,List<MyItemType>ʁ){foreach(IMyRefinery Î in ʜ){var U=Î.GetInventory(0);var Æ=new
-List<MyInventoryItem>();U.GetItems(Æ);if(Æ.Count<2)continue;bool ʗ=false;int ʘ=0;string ʙ="";foreach(var ʃ in ʁ){for(int X=0
-;X<Æ.Count;X++){if(Æ[X].Type==ʃ){ʘ=X;ʙ=ʃ.SubtypeId;ʗ=true;break;}if(ʃ.SubtypeId=="Iron"||ʃ.SubtypeId=="Nickel"||ʃ.
-SubtypeId=="Silicon"){if(Æ[X].Type.SubtypeId=="Stone"){ʘ=X;ʙ="Stone";ʗ=true;}}}if(ʗ)break;}if(ʘ!=0){U.TransferItemTo(U,ʘ,0,true);
-ɜ="Sorted the refining queue.\n'"+ʙ+"' is now at the front of the queue.";}}}void ʚ(List<IMyRefinery>ʀ,List<MyItemType>ʁ)
-{if(ʀ.Count==0){ɽ++;return;}MyItemType ʛ=new MyItemType();foreach(var ʃ in ʁ){if(G(ʃ)>100){ʛ=ʃ;break;}}if(!ʛ.ToString().
-Contains(ȇ))return;for(int X=0;X<ʀ.Count;X++){if(ƻ())return;var U=ʀ[X].GetInventory(0);if((float)U.CurrentVolume>(float)U.
-MaxVolume*0.75f){var Æ=new List<MyInventoryItem>();U.GetItems(Æ);foreach(var u in Æ){if(u.Type==ʛ)return;if(ʛ.SubtypeId=="Iron"||
-ʛ.SubtypeId=="Nickel"||ʛ.SubtypeId=="Silicon"){if(u.Type.SubtypeId=="Stone")return;}}IMyTerminalBlock Á=O(ʀ[X],ɦ);if(Á!=
-null){Ê("",ʀ[X],0,Á,0);}}}if(!ƻ())ɽ++;}void ɿ(List<IMyRefinery>ʀ,List<MyItemType>ʁ){if(ʀ.Count==0){ɽ++;return;}var ó=new
-List<IMyTerminalBlock>();ó.AddRange(ȴ);ó.AddRange(ɭ);MyItemType ʂ=MyItemType.MakeOre("Stone");foreach(var ʃ in ʁ){MyItemType
-H=ʃ;if(G(ʃ)==0){if(ʃ.SubtypeId=="Iron"||ʃ.SubtypeId=="Nickel"||ʃ.SubtypeId=="Silicon"){if(G(ʂ)>0){H=ʂ;}else{continue;}}
-else{continue;}}IMyTerminalBlock ʄ=K(H,true);if(ʄ==null)continue;for(int X=0;X<ʀ.Count;X++){if(ƻ())return;var U=ʀ[X].
-GetInventory(0);if((float)U.CurrentVolume>(float)U.MaxVolume*0.98f)continue;Ê(H.ToString(),ʄ,0,ʀ[X],0);}}if(!ƻ())ɽ++;}bool ʅ(List<
-IMyRefinery>ʆ,List<IMyRefinery>ʇ,List<MyItemType>ʁ){for(int X=0;X<ʆ.Count;X++){if((float)ʆ[X].GetInventory(0).CurrentVolume>0.05f)
-continue;for(int Ɖ=0;Ɖ<ʇ.Count;Ɖ++){if((float)ʇ[Ɖ].GetInventory(0).CurrentVolume>0){foreach(var ʃ in ʁ){Ê(ʃ.ToString(),ʇ[Ɖ],0,ʆ[
-X],0,-0.5);}return true;}}}return false;}List<MyItemType>ʈ(List<string>ʉ,List<IMyRefinery>ʀ){if(ʀ.Count==0){ɽ++;return
-null;}List<string>ʊ=new List<string>(ʉ);ʊ.Sort((Ț,ŏ)=>(G(MyDefinitionId.Parse(ǥ+Ǧ+"/"+Ț))/ƍ(Ț)).CompareTo((G(MyDefinitionId.
-Parse(ǥ+Ǧ+"/"+ŏ))/ƍ(ŏ))));ʊ.InsertRange(0,fixedRefiningList);List<MyItemType>ʋ=new List<MyItemType>();MyItemType H;foreach(
-var u in ʊ){H=MyItemType.MakeOre(u);foreach(var Î in ʀ){if(Î.GetInventory(0).CanItemsBeAdded(1,H)){ʋ.Add(H);break;}}}if(!ƻ(
-))ɽ++;return ʋ;}void ʌ(){foreach(var Ā in ɝ){if(Ā.GetOwnerFactionTag()==Me.GetOwnerFactionTag()){var U=Ā.GetInventory(0);
-if((float)U.CurrentVolume==0)continue;if(Ā.IsQueueEmpty||Ā.Mode==MyAssemblerMode.Disassembly||(float)U.CurrentVolume>(
-float)U.MaxVolume*0.98f){IMyTerminalBlock Á=O(Ā,ɧ);if(Á!=null)Ê("",Ā,0,Á,0);}}}}void ʝ(){foreach(IMyAssembler Ā in ɝ){if(Ā.
-Mode==MyAssemblerMode.Disassembly)continue;if(Ā.CustomData.Contains("skipQueueSorting")){Ā.CustomData="";continue;}var Ö=new
-List<MyProductionItem>();Ā.GetQueue(Ö);if(Ö.Count<2)continue;double ʯ=Double.MaxValue;int ʘ=0;string ʙ="";for(int X=0;X<Ö.
-Count;X++){MyDefinitionId H=Ɣ(Ö[X].BlueprintId);double ʰ=G(H);if(ʰ<ʯ){ʯ=ʰ;ʘ=X;ʙ=H.SubtypeId.ToString();}}if(ʘ!=0){Ā.
-MoveQueueItemRequest(Ö[ʘ].ItemId,0);ɜ="Sorted the assembling queue.\n'"+ʙ+"' is now at the front of the queue.";}}}void ʱ(List<
-MyDefinitionId>ʲ){if(ʲ.Count==0)return;if(ʲ.Count>1)ʲ.Sort((Ț,ŏ)=>G(Ɣ(Ț)).CompareTo(G(Ɣ(ŏ))));foreach(var Ā in ɝ){var Ö=new List<
-MyProductionItem>();Ā.GetQueue(Ö);if(Ö.Count<2)continue;foreach(var Ó in ʲ){int ƃ=Ö.FindIndex(X=>X.BlueprintId==Ó);if(ƃ==-1)continue;if(
-ƃ==0){Ā.CustomData="skipQueueSorting";break;}Ā.MoveQueueItemRequest(Ö[ƃ].ItemId,0);Ā.CustomData="skipQueueSorting";ɜ=
-"Sorted the assembler queue by priority.\n'"+Ɣ(Ó).SubtypeId.ToString()+"' is now at the front of the queue.";break;}}}void ʳ(MyDefinitionId Ó,double w){List<
-IMyAssembler>ʴ=new List<IMyAssembler>();foreach(IMyAssembler Ā in ɝ){if(Ā.CustomName.Contains(disassembleKeyword))continue;if(Ā.Mode
-==MyAssemblerMode.Disassembly&&!Ā.IsQueueEmpty)continue;if(Ā.Mode==MyAssemblerMode.Disassembly){Ā.Mode=MyAssemblerMode.
-Assembly;}if(Ā.CanUseBlueprint(Ó)){ʴ.Add(Ā);}}ʶ(ʴ,Ó,w);}void ʵ(MyDefinitionId Ó,double w){List<IMyAssembler>ʴ=new List<
-IMyAssembler>();foreach(IMyAssembler Ā in ɝ){if(Ā.CustomName.Contains(assembleKeyword))continue;if(Ā.Mode==MyAssemblerMode.Assembly
-&&Ā.IsProducing)continue;if(Ā.Mode==MyAssemblerMode.Assembly){Ā.ClearQueue();Ā.Mode=MyAssemblerMode.Disassembly;}if(Ā.Mode
-==MyAssemblerMode.Assembly)continue;if(Ā.CanUseBlueprint(Ó)){ʴ.Add(Ā);}}ʶ(ʴ,Ó,w);}void ʶ(List<IMyAssembler>ʴ,
-MyDefinitionId Ó,double w){if(ʴ.Count==0)return;double ʷ=Math.Ceiling(w/ʴ.Count);foreach(IMyAssembler Ā in ʴ){if(ʷ>w)ʷ=Math.Ceiling(w)
-;if(w>0){Ā.InsertQueueItem(0,Ó,ʷ);w-=ʷ;}else{break;}}}void ʮ(MyDefinitionId Ó){foreach(IMyAssembler Ā in ɝ){var Ö=new
-List<MyProductionItem>();Ā.GetQueue(Ö);for(int X=0;X<Ö.Count;X++){if(Ö[X].BlueprintId==Ó)Ā.RemoveQueueItem(X,Ö[X].Amount);}}
-}void ʞ(){foreach(IMyAssembler Ā in ɝ){Ā.UseConveyorSystem=true;Ā.CooperativeMode=false;Ā.Repeating=false;}}void ʟ(){List
-<IMyAssembler>ʠ=new List<IMyAssembler>(ɝ);ʠ.RemoveAll(Ț=>Ț.IsQueueEmpty);if(ʠ.Count==0)return;List<IMyAssembler>ʡ=new
-List<IMyAssembler>(ɝ);ʡ.RemoveAll(Ț=>!Ț.IsQueueEmpty);foreach(var ʢ in ʠ){if(ʡ.Count==0)return;var Ö=new List<
-MyProductionItem>();ʢ.GetQueue(Ö);double ʣ=(double)Ö[0].Amount;if(ʣ<=10)continue;double ʤ=Math.Ceiling(ʣ/2);foreach(var ʥ in ʡ){if(!ʥ.
-CanUseBlueprint(Ö[0].BlueprintId))continue;if(ʢ.Mode==MyAssemblerMode.Assembly&&ʥ.CustomName.Contains(disassembleKeyword))continue;if(ʢ
-.Mode==MyAssemblerMode.Disassembly&&ʥ.CustomName.Contains(assembleKeyword))continue;ʥ.Mode=ʢ.Mode;if(ʥ.Mode!=ʢ.Mode)
-continue;ʥ.AddQueueItem(Ö[0].BlueprintId,ʤ);ʢ.RemoveQueueItem(0,ʤ);ʡ.Remove(ʥ);break;}}}void ʬ(){if(ɡ.Count==0)return;double ų=
-iceFillLevelPercentage/100;MyDefinitionId ɾ=MyDefinitionId.Parse(ǥ+ȇ+"/Ice");string ʦ=ɾ.ToString();double ʧ=0.00037;foreach(IMyGasGenerator Ǒ
-in ɡ){var U=Ǒ.GetInventory(0);double ʨ=G(ɾ,Ǒ);double ʩ=ʨ*ʧ;double ʪ=(double)U.MaxVolume;if(ʩ>ʪ*(ų+0.001)){IMyTerminalBlock
-Á=O(Ǒ,ɦ);if(Á!=null){double Ĕ=(ʩ-ʪ*ų)/ʧ;Ê(ʦ,Ǒ,0,Á,0,Ĕ);}}else if(ʩ<ʪ*(ų-0.001)){IMyTerminalBlock M=K(ɾ,true);if(M!=null){
-double Ĕ=(ʪ*ų-ʩ)/ʧ;Ê(ʦ,M,0,Ǒ,0,Ĕ);}}}double ʫ=0;double ʭ=0;foreach(var Ǒ in ɡ){ʫ+=G(ɾ,Ǒ);var U=Ǒ.GetInventory(0);ʭ+=(double)U.
-MaxVolume;}double Ù=(ʫ*ʧ)/ʭ;foreach(var Ă in ɡ){var Ä=Ă.GetInventory(0);double ă=G(ɾ,Ă);double Ą=ă*ʧ;double ą=(double)Ä.MaxVolume
-;if(Ą>ą*(Ù+0.001)){foreach(var Ć in ɡ){if(Ă==Ć)continue;var Å=Ć.GetInventory(0);double ć=G(ɾ,Ć);double Ĉ=ć*ʧ;double ĉ=(
-double)Å.MaxVolume;if(Ĉ<ĉ*(Ù-0.001)){double Ċ=((ĉ*Ù)-Ĉ)/ʧ;if((ă-Ċ)*ʧ>=ą*Ù&&Ċ>5){ă-=Ê(ʦ,Ă,0,Ć,0,Ċ);continue;}if((ă-Ċ)*ʧ<ą*Ù&&Ċ>
-5){double ċ=(ă*ʧ-ą*Ù)/ʧ;Ê(ʦ,Ă,0,Ć,0,ċ);break;}}}}}}void Č(){if(ɢ.Count==0)return;MyDefinitionId č=MyDefinitionId.Parse(ǥ+
-Ǧ+"/Uranium");string ď=č.ToString();double ě=0;double Đ=0;foreach(IMyReactor đ in ɢ){đ.UseConveyorSystem=false;double Ē=G
-(č,đ);double ē=uraniumAmountLargeGrid;if(đ.CubeGrid.GridSize==0.5f)ē=uraniumAmountSmallGrid;Đ+=ē;if(Ē>ē+0.05){
-IMyTerminalBlock Á=O(đ,ɧ);if(Á!=null){double Ĕ=Ē-ē;Ê(ď,đ,0,Á,0,Ĕ);}}else if(Ē<ē-0.05){IMyTerminalBlock M=K(č,true);if(M!=null){double Ĕ=
-ē-Ē;Ê(ď,M,0,đ,0,Ĕ);}}ě+=G(č,đ);}double ĕ=ě/Đ;foreach(var Ė in ɢ){double ė=G(č,Ė);double Ę=ĕ*uraniumAmountLargeGrid;if(Ė.
-CubeGrid.GridSize==0.5f)Ę=ĕ*uraniumAmountSmallGrid;if(ė>Ę+0.05){foreach(var ę in ɢ){if(Ė==ę)continue;double Ě=G(č,ę);double Ĝ=ĕ*
-uraniumAmountLargeGrid;if(ę.CubeGrid.GridSize==0.5f)Ĝ=ĕ*uraniumAmountSmallGrid;if(Ě<Ĝ-0.05){ė=G(č,Ė);double Ď=Ĝ-Ě;if(ė-Ď>=Ę){Ê(ď,Ė,0,ę,0,Ď);
-continue;}if(ė-Ď<Ę){Ď=ė-Ę;Ê(ď,Ė,0,ę,0,Ď);break;}}}}}}StringBuilder ā(IMyTextSurface e,bool ì=true,bool í=true,bool î=true,bool ë
-=true,bool ï=true){bool ð=false;StringBuilder q=new StringBuilder();if(ì){q.Append("Isys/Dori Inventory Manager\n");q.Append(
-e.ń('=',e.Š(q))).Append("\n\n");}if(í&&Ĳ!=null){q.Append("Warning!\n"+Ĳ+"\n\n");ð=true;}if(î){q.Append(ò(e,ɦ,"Ores"));q.
-Append(ò(e,ɧ,"Ingots"));q.Append(ò(e,ɨ,"Components"));q.Append(ò(e,ɩ,"Tools"));q.Append(ò(e,ɪ,"Ammo"));q.Append(ò(e,ɫ,
-"Bottles"));q.Append("=> "+ȶ.Count+" type containers: Balancing "+(balanceTypeContainers?"ON":"OFF")+"\n\n");ð=true;}if(ë){q.
-Append("Managed blocks:\n");float ñ=e.Š(Ȳ.Count.ToString());q.Append(Ȳ.Count+" Inventories (total) / "+ȴ.Count+" sortable\n");
-if(ɭ.Count>0){q.Append(e.ń(' ',ñ-e.Š(ɭ.Count.ToString())).ToString()+ɭ.Count+" Special Containers\n");}if(Ⱥ.Count>0){q.
-Append(e.ń(' ',ñ-e.Š(Ⱥ.Count.ToString())).ToString()+Ⱥ.Count+" Refineries: ");q.Append("Ore Balancing "+(enableOreBalancing?
-"ON":"OFF")+"\n");}if(ɡ.Count>0){q.Append(e.ń(' ',ñ-e.Š(ɡ.Count.ToString())).ToString()+ɡ.Count+" O2/H2 Generators: ");q.
-Append("Ice Balancing "+(enableIceBalancing?"ON":"OFF")+"\n");}if(ɢ.Count>0){q.Append(e.ń(' ',ñ-e.Š(ɢ.Count.ToString())).
-ToString()+ɢ.Count+" Reactors: ");q.Append("Uranium Balancing "+(enableUraniumBalancing?"ON":"OFF")+"\n");}if(ɝ.Count>0){q.
-Append(e.ń(' ',ñ-e.Š(ɝ.Count.ToString())).ToString()+ɝ.Count+" Assemblers: ");q.Append("Craft "+(enableAutocrafting?"ON":"OFF"
-)+" | ");q.Append("Uncraft "+(enableAutodisassembling?"ON":"OFF")+" | ");q.Append("Cleanup "+(enableAssemblerCleanup?"ON"
-:"OFF")+"\n");}if(ɠ.Count>0){q.Append(e.ń(' ',ñ-e.Š(ɠ.Count.ToString())).ToString()+ɠ.Count+" Survival Kits: ");q.Append(
-"Ingot Crafting "+(enableBasicIngotCrafting?"ON":"OFF")+(Ⱥ.Count>0?" (Auto OFF - refineries exist)":"")+"\n");}q.Append("\n");ð=true;}if(
-ï&&ɜ!=""){q.Append("Last Action:\n"+ɜ);ð=true;}if(!ð){q.Append("-- No informations to show --");}return q;}StringBuilder
-ò(IMyTextSurface e,List<IMyTerminalBlock>ó,string É){double ô=0,õ=0;foreach(var N in ó){var U=N.GetInventory(0);ô+=(
-double)U.CurrentVolume;õ+=(double)U.MaxVolume;}string v=ó.Count+"x "+É+":";string ö=ô.ŭ();string ø=õ.ŭ();StringBuilder ù=Ǆ(e,v
-,ô,õ,ö,ø);return ù;}void ú(string û=null){if(ȿ.Count==0){ɏ++;return;}for(int X=ɶ;X<ȿ.Count;X++){if(ƻ())return;ɶ++;var ü=ȿ
-[X].ż(mainLCDKeyword);foreach(var ý in ü){var þ=ý.Key;var ÿ=ý.Value;if(!þ.GetText().EndsWith("\a")){þ.Font=defaultFont;þ.
-FontSize=defaultFontSize;þ.Alignment=VRage.Game.GUI.TextPanel.TextAlignment.LEFT;þ.ContentType=VRage.Game.GUI.TextPanel.
-ContentType.TEXT_AND_IMAGE;}bool ì=ÿ.Ɔ("showHeading");bool í=ÿ.Ɔ("showWarnings");bool î=ÿ.Ɔ("showContainerStats");bool ë=ÿ.Ɔ(
-"showManagedBlocks");bool ï=ÿ.Ɔ("showLastAction");bool ĝ=ÿ.Ɔ("scrollTextIfNeeded");StringBuilder q=new StringBuilder();if(û!=null){q.Append
-(û);}else{q=ā(þ,ì,í,î,ë,ï);}q=þ.Ŋ(q,ì?3:0,ĝ);þ.WriteText(q.Append("\a"));}}ɏ++;ɶ=0;}void į(){if(ɀ.Count==0){ɏ++;return;}
-StringBuilder İ=new StringBuilder();if(Ɉ.Count==0){İ.Append("- No problems detected -");}else{int ı=1;foreach(var Ĳ in Ɉ){İ.Append(ı+
-". "+Ĳ.Replace("\n"," ")+"\n");ı++;}}for(int X=ɷ;X<ɀ.Count;X++){if(ƻ())return;ɷ++;var ü=ɀ[X].ż(warningsLCDKeyword);foreach(
-var ý in ü){var þ=ý.Key;var ÿ=ý.Value;if(!þ.GetText().EndsWith("\a")){þ.Font=defaultFont;þ.FontSize=defaultFontSize;þ.
-Alignment=VRage.Game.GUI.TextPanel.TextAlignment.LEFT;þ.ContentType=VRage.Game.GUI.TextPanel.ContentType.TEXT_AND_IMAGE;}bool ì=ÿ
-.Ɔ("showHeading");bool ĝ=ÿ.Ɔ("scrollTextIfNeeded");StringBuilder q=new StringBuilder();if(ì){q.Append(
-"Isys/Dori Inventory Manager Warnings\n");q.Append(þ.ń('=',þ.Š(q))).Append("\n\n");}q.Append(İ);q=þ.Ŋ(q,ì?3:0,ĝ);þ.WriteText(q.Append("\a"));}}ɏ++;ɷ=0;}void ĳ()
-{if(Ɂ.Count==0){ɏ++;return;}for(int X=ɸ;X<Ɂ.Count;X++){if(ƻ())return;ɸ++;var ü=Ɂ[X].ż(performanceLCDKeyword);foreach(var
-ý in ü){var þ=ý.Key;var ÿ=ý.Value;if(!þ.GetText().EndsWith("\a")){þ.Font=defaultFont;þ.FontSize=defaultFontSize;þ.
-Alignment=VRage.Game.GUI.TextPanel.TextAlignment.LEFT;þ.ContentType=VRage.Game.GUI.TextPanel.ContentType.TEXT_AND_IMAGE;}bool ì=ÿ
-.Ɔ("showHeading");bool ĝ=ÿ.Ɔ("scrollTextIfNeeded");StringBuilder q=new StringBuilder();if(ì){q.Append(
-"Isys/Dori Inventory Manager Performance\n");q.Append(þ.ń('=',þ.Š(q))).Append("\n\n");}q.Append(ƭ);q=þ.Ŋ(q,ì?3:0,ĝ);þ.WriteText(q.Append("\a"));}}ɏ++;ɸ=0;}void ĵ()
-{if(ɂ.Count==0){ɏ++;return;}Dictionary<IMyTextSurface,string>Ķ=new Dictionary<IMyTextSurface,string>();Dictionary<
-IMyTextSurface,string>ķ=new Dictionary<IMyTextSurface,string>();List<IMyTextSurface>ĸ=new List<IMyTextSurface>();List<IMyTextSurface>Ĺ
-=new List<IMyTextSurface>();foreach(var I in ɂ){var ü=I.ż(inventoryLCDKeyword);foreach(var ý in ü){if(ý.Value.Contains(
-inventoryLCDKeyword+":")){Ķ[ý.Key]=ý.Value;ĸ.Add(ý.Key);}else{ķ[ý.Key]=ý.Value;Ĺ.Add(ý.Key);}}}HashSet<string>ĺ=new HashSet<string>();
-foreach(var þ in Ķ){ĺ.Add(System.Text.RegularExpressions.Regex.Match(þ.Value,inventoryLCDKeyword+@":[A-Za-z]+").Value);}ĺ.
-RemoveWhere(Ĵ=>Ĵ=="");List<string>Į=ĺ.ToList();for(int X=ɹ;X<Į.Count;X++){if(ƻ())return;ɹ++;var Ğ=Ķ.Where(ğ=>ğ.Value.Contains(Į[X])
-);var Ġ=from pair in Ğ orderby System.Text.RegularExpressions.Regex.Match(pair.Value,inventoryLCDKeyword+@":\w+").Value
-ascending select pair;IMyTextSurface ġ=Ġ.ElementAt(0).Key;string ÿ=Ġ.ElementAt(0).Value;StringBuilder q=ĩ(ġ,ÿ);if(!ÿ.ToLower().
-Contains("noscroll")){int Ģ=0;foreach(var ģ in Ġ){Ģ+=ģ.Key.ľ();}q=ġ.Ŋ(q,0,true,Ģ);}var Ĥ=q.ToString().Split('\n');int ĥ=Ĥ.Length
-;int Ħ=0;int ħ,Ĩ;foreach(var ģ in Ġ){IMyTextSurface þ=ģ.Key;þ.FontSize=ġ.TextureSize.Y/þ.TextureSize.Y*ġ.FontSize;þ.Font=
-ġ.Font;þ.TextPadding=ġ.TextPadding;þ.Alignment=VRage.Game.GUI.TextPanel.TextAlignment.LEFT;þ.ContentType=VRage.Game.GUI.
-TextPanel.ContentType.TEXT_AND_IMAGE;ħ=þ.ľ();Ĩ=0;q.Clear();while(Ħ<ĥ&&Ĩ<ħ){q.Append(Ĥ[Ħ]+"\n");Ħ++;Ĩ++;}þ.WriteText(q);}}for(int
-X=ɺ;X<Ĺ.Count;X++){if(ƻ())return;ɺ++;IMyTextSurface þ=Ĺ[X];string ÿ=ķ[þ];StringBuilder q=ĩ(þ,ÿ);if(!ÿ.ToLower().Contains(
-"noscroll")){q=þ.Ŋ(q,0);}þ.WriteText(q);þ.Alignment=VRage.Game.GUI.TextPanel.TextAlignment.LEFT;þ.ContentType=VRage.Game.GUI.
-TextPanel.ContentType.TEXT_AND_IMAGE;}ɏ++;ɹ=0;ɺ=0;}StringBuilder ĩ(IMyTextSurface e,string ÿ){StringBuilder q=new StringBuilder()
-;var Ī=ÿ.Split('\n').ToList();Ī.RemoveAll(ī=>ī.StartsWith("@")||ī.Length<=1);bool Ĭ=true;try{if(Ī[0].Length<=1)Ĭ=false;}
-catch{Ĭ=false;}if(!Ĭ){q.Append("Put an item or type name in the custom data.\n\n"+
-"Examples:\nComponent\nIngot\nSteelPlate\nInteriorPlate\n\n"+"Optionally, add a max amount for the bars as a 2nd parameter.\n\n"+"Example:\nIngot 100000\n\n"+
-"At last, add any of these modifiers.\n"+"There are 5 modifiers at this point:\n\n"+"'noHeading' to hide the heading\n"+
-"'singleLine' to force one line per item\n"+"'noBar' to hide the bars\n"+"'noScroll' to prevent the text from scrolling\n"+
-"'hideEmpty' to hide items that have an amount of 0\n\n"+"Examples:\nComponent 100000 noBar\nSteelPlate noHeading noBar hideEmpty\n\n"+
-"To display multiple different items, use a new line for every item!\n\n"+"Hint: One 'noScroll' modifier per screen is enough!\n\n");e.Font=defaultFont;e.FontSize=defaultFontSize;}else{foreach(
-var Ñ in Ī){var ĭ=Ñ.Split(' ');double h=-1;bool k=false;bool m=false;bool o=false;bool d=false;if(ĭ.Length>=2){try{h=
-Convert.ToDouble(ĭ[1]);}catch{h=-1;}}if(Ñ.ToLower().Contains("noheading"))k=true;if(Ñ.ToLower().Contains("nobar"))m=true;if(Ñ.
-ToLower().Contains("hideempty"))o=true;if(Ñ.ToLower().Contains("singleline"))d=true;q.Append(Ì(e,ĭ[0],h,k,m,o,d));if(Ī.Count>1
-&&Ñ!=Ī[Ī.Count-1])q.Append("\n");}}return q;}StringBuilder Ì(IMyTextSurface e,string f,double h,bool k=false,bool m=false,
-bool o=false,bool d=false){StringBuilder q=new StringBuilder();bool r=h==-1?true:false;foreach(var u in ǭ){if(u.ToString().
-ToLower().Contains(f.ToLower())){if(q.Length==0&&!k){string v="Items containing '"+char.ToUpper(f[0])+f.Substring(1).ToLower()+
-"'\n\n";q.Append(e.ń(' ',(e.Ń()-e.Š(v))/2)).Append(v);}double w=G(u);if(w==0&&o)continue;if(r)h=Ƒ(u);q.Append(Ǆ(e,u.SubtypeId.
-ToString(),w,h,w.ů(),h.ů(),m,d));}}if(q.Length==0){q.Append("Error!\n\n");q.Append("No items containing '"+f+
-"' found!\nCheck the custom data of this LCD and enter a valid type or item name!\n");}return q;}void z(){if(ƴ==99){ƴ=0;}else{ƴ++;}Echo("Isys/Dori Inventory Manager "+Ɋ[Ⱦ]+"\n====================\n");if(Ĳ!=
-null){Echo("Warning!\n"+Ĳ+"\n");}StringBuilder q=new StringBuilder();q.Append("Script is running in "+(Ǽ?"station":"ship")+
-" mode\n\n");q.Append("Task: "+ȅ[Ɍ]+"\n");q.Append("Script step: "+Ɍ+" / "+(ȅ.Length-1)+"\n\n");ƭ=q.Append(ƭ);if(ɥ.Count>0){ƭ.
-Append("Excluded grids:\n============\n\n");foreach(var µ in ɥ){ƭ.Append(µ.CustomName+"\n");}}Echo(ƭ.ToString());if(ȿ.Count==0
-){Echo("Hint:\nBuild a LCD and add the main LCD\nkeyword '"+mainLCDKeyword+
-"' to its name to get\nmore informations about your base\nand the current script actions.\n");}}double Ê(string º,IMyTerminalBlock M,int À,IMyTerminalBlock Á,int Â,double w=-1,bool Ã=false){var Ä=M.GetInventory(À
-);var Å=Á.GetInventory(Â);if(!Ä.IsConnectedTo(Å))return 0;if((float)Å.CurrentVolume>(float)Å.MaxVolume*0.98f)return 0;var
-Æ=new List<MyInventoryItem>();Ä.GetItems(Æ);if(Æ.Count==0)return 0;double Ç=0;MyDefinitionId H=new MyDefinitionId();
-MyDefinitionId È=new MyDefinitionId();string É="";string Ë="";bool Z=false;string A="";if(w==-0.5)A="halfInventory";if(w==-1)A=
-"completeInventory";for(int X=Æ.Count-1;X>=0;X--){H=Æ[X].Type;if(Ã?H.ToString()==º:H.ToString().Contains(º)){if(A!=""&&H!=È)Ç=0;È=H;É=H.
-TypeId.ToString().Replace(ǥ,"");Ë=H.SubtypeId.ToString();Z=true;if(!Ä.CanTransferItemTo(Å,H)){ƞ("'"+Ë+
-"' couldn't be transferred\nfrom '"+M.CustomName+"'\nto '"+Á.CustomName+"'\nThe conveyor type is too small!");return 0;}double B=(double)Æ[X].Amount;double
-C=0;if(A=="completeInventory"){Ä.TransferItemTo(Å,X,null,true);}else if(A=="halfInventory"){double D=Math.Ceiling((double
-)Æ[X].Amount/2);Ä.TransferItemTo(Å,X,null,true,(VRage.MyFixedPoint)D);}else{if(!É.Contains(Ǧ))w=Math.Ceiling(w);Ä.
-TransferItemTo(Å,X,null,true,(VRage.MyFixedPoint)w);}Æ.Clear();Ä.GetItems(Æ);try{if((MyDefinitionId)Æ[X].Type==H){C=(double)Æ[X].
-Amount;}}catch{C=0;}double E=B-C;Ç+=E;w-=E;if(w<=0&&A=="")break;}}if(!Z)return 0;if(Ç>0){string F=Math.Round(Ç,2)+" "+Ë+" "+É;
-ɜ="Moved: "+F+"\nfrom: '"+M.CustomName+"'\nto: '"+Á.CustomName+"'";}else{string F=Math.Round(w,2)+" "+º.Replace(ǥ,"");if(
-A=="completeInventory")F="all items";if(A=="halfInventory")F="half of the items";ƞ("Couldn't move '"+F+"'\nfrom '"+M.
-CustomName+"'\nto '"+Á.CustomName+"'\nCheck conveyor connection and owner/faction!");}return Ç;}double G(MyDefinitionId H,
-IMyTerminalBlock I,int J=0){return(double)I.GetInventory(J).GetItemAmount(H);;}IMyTerminalBlock K(MyDefinitionId H,bool L=false,
-IMyTerminalBlock M=null){try{if(ɱ.GetInventory(0).FindItem(H)!=null){return ɱ;}}catch{}foreach(var N in ȴ){if(H.SubtypeId.ToString()==
-"Ice"&&N.GetType().ToString().Contains("MyGasGenerator"))continue;if(N.GetInventory(0).FindItem(H)!=null){ɱ=N;return N;}}if(L
-){foreach(var N in ɭ){if(M!=null){if(V(N)<=V(M))continue;}if(N.GetInventory(0).FindItem(H)!=null){ɱ=N;return N;}}}return
-null;}IMyTerminalBlock O(IMyTerminalBlock P,List<IMyTerminalBlock>Q){IMyTerminalBlock R=null;R=S(P,Q);if(R!=null)return R;R=
-S(P,ȵ);if(R==null)ƞ("'"+P.CustomName+"'\nhas no empty containers to move its items!");return R;}IMyTerminalBlock S(
-IMyTerminalBlock P,List<IMyTerminalBlock>Q){var T=P.GetInventory(0);foreach(var N in Q){if(N==P)continue;var U=N.GetInventory(0);if((
-float)U.CurrentVolume<(float)U.MaxVolume*0.95f){if(!N.GetInventory(0).IsConnectedTo(T))continue;return N;}}return null;}int V
-(IMyTerminalBlock I){string W=System.Text.RegularExpressions.Regex.Match(I.CustomName,@"\[p(\d+|max|min)\]",System.Text.
-RegularExpressions.RegexOptions.IgnoreCase).Groups[1].Value.ToLower();int ª=0;bool Y=true;if(W=="max"){ª=int.MinValue;}else if(W=="min"){ª
-=int.MaxValue;}else{Y=Int32.TryParse(W,out ª);}if(!Y){string µ=I.IsSameConstructAs(Me)?"":"1";Int32.TryParse(µ+I.EntityId
-.ToString().Substring(0,4),out ª);}return ª;}void Ú(IMyTerminalBlock I,int Û){string Ü=System.Text.RegularExpressions.
-Regex.Match(I.CustomName,@"\[p(\d+|max|min)\]",System.Text.RegularExpressions.RegexOptions.IgnoreCase).Value;string Ý="";if(Û
-==int.MaxValue){Ý="[PMax]";}else if(Û==int.MinValue){Ý="[PMin]";}else{Ý="[P"+Û+"]";}if(Ü==Ý){return;}else if(Ü!=""){I.
-CustomName=I.CustomName.Replace(Ü,Ý);}else{I.CustomName=I.CustomName+" "+Ý;}}string Þ(string ß){ã();var à=Storage.Split('\n');
-foreach(var Ñ in à){if(Ñ.Contains(ß)){return Ñ.Replace(ß+"=","");}}return"";}void á(string ß,string Û=""){ã();var à=Storage.
-Split('\n');string â="";foreach(var Ñ in à){if(Ñ.Contains(ß)){â+=ß+"="+Û+"\n";}else{â+=Ñ+"\n";}}Storage=â.TrimEnd('\n');}void
-ã(){var à=Storage.Split('\n');if(à.Length!=ɑ.Count){string â="";foreach(var u in ɑ){â+=u.Key+"="+u.Value+"\n";}Storage=â.
-TrimEnd('\n');}}void ä(IMyTerminalBlock N){foreach(var å in ǻ.Keys.ToList()){ǻ[å]="0";}List<string>æ=N.CustomData.Replace(" ",
-"").TrimEnd('\n').Split('\n').ToList();æ.RemoveAll(Ñ=>!Ñ.Contains("=")||Ñ.Length<8);bool ç=false;foreach(var Ñ in æ){var è
-=Ñ.Split('=');if(!ǻ.ContainsKey(è[0])){MyDefinitionId H;if(MyDefinitionId.TryParse(ǥ+è[0],out H)){Ï(H);ç=true;}}ǻ[è[0]]=è
-[1];}if(ç)Ø();List<string>é=new List<string>{"Special Container modes:","",
-"Positive number: stores wanted amount, removes excess (e.g.: 100)","Negative number: doesn't store items, only removes excess (e.g.: -100)",
-"Keyword 'all': stores all items of that subtype (like a type container)",""};foreach(var u in ǻ){é.Add(u.Key+"="+u.Value);}N.CustomData=string.Join("\n",é);}void ê(){ɤ.Clear();ɤ.AddRange(ǰ);ɤ.
-AddRange(Ǳ);ɤ.AddRange(ǲ);ɤ.AddRange(ǳ);ɤ.AddRange(ǵ);ǻ.Clear();foreach(var u in ǰ){ǻ[ǧ+"/"+u]="0";}foreach(var u in Ǯ){ǻ[ȇ+"/"+
-u]="0";}foreach(var u in ǯ){ǻ[Ǧ+"/"+u]="0";}foreach(var u in Ǳ){ǻ[Ǩ+"/"+u]="0";}foreach(var u in ǲ){ǻ[ǩ+"/"+u]="0";}
-foreach(var u in ǳ){ǻ[Ǫ+"/"+u]="0";}foreach(var u in ǵ){ǻ[ǫ+"/"+u]="0";}}void Í(){for(int X=ɻ;X<Ȳ.Count;X++){if(ƻ())return;if(ɻ
->=Ȳ.Count-1){ɻ=0;}else{ɻ++;}var Æ=new List<MyInventoryItem>();Ȳ[X].GetInventory(0).GetItems(Æ);foreach(var u in Æ){
-MyDefinitionId H=u.Type;if(ǭ.Contains(H))continue;string É=H.TypeId.ToString().Replace(ǥ,"");string Ë=H.SubtypeId.ToString();ɜ=
-"Found new item!\n"+Ë+" ("+É+")";if(É==ȇ){Ǯ.Add(Ë);Ƌ(Ë);if(!Ë.Contains("Ice")){foreach(var Î in Ⱥ){if(Î.GetInventory(0).CanItemsBeAdded(1,H
-)){ɘ.Add(Ë);break;}}}}else if(É==Ǧ){ǯ.Add(Ë);}else if(É==ǧ){ǰ.Add(Ë);}else if(É==Ǩ){Ǳ.Add(Ë);}else if(É==ǩ){ǲ.Add(Ë);}
-else if(É==Ǫ){ǳ.Add(Ë);}else if(É==ǫ){ǵ.Add(Ë);}Ï(H);Ɩ(H);}}}void Ï(MyDefinitionId H){Ô();if(Me.CustomData.Contains(H.
-ToString()))return;var Ð=Me.CustomData.Split('\n').ToList();for(int X=Ð.Count-1;X>=0;X--){if(Ð[X].Contains(";")){Ð.Insert(X+1,H+
-";noBP");break;}}Me.CustomData=String.Join("\n",Ð);ǂ(H);}bool Ø(){Ô();var Ð=Me.CustomData.Split('\n');GridTerminalSystem.
-GetBlocksOfType(ɝ);foreach(var Ñ in Ð){var Ò=Ñ.Split(';');if(Ò.Length<2)continue;MyDefinitionId H;if(!MyDefinitionId.TryParse(Ò[0],out
-H))continue;MyDefinitionId Ó;if(MyDefinitionId.TryParse(Ò[1],out Ó)){if(ɝ.Count==0)return false;if(ƕ(Ó)){ǁ(H,Ó);}else{Ɲ(H
-);continue;}}string É=H.TypeId.ToString().Replace(ǥ,"");string Ë=H.SubtypeId.ToString();if(É==ȇ){Ǯ.Add(Ë);Ƌ(Ë);if(!Ë.
-Contains("Ice")){foreach(var Î in Ⱥ){if(Î.GetInventory(0).CanItemsBeAdded(1,H)){ɘ.Add(Ë);break;}}}}else if(É==Ǧ){ǯ.Add(Ë);}else
-if(É==ǧ){ǰ.Add(Ë);}else if(É==Ǩ){Ǳ.Add(Ë);}else if(É==ǩ){ǲ.Add(Ë);}else if(É==Ǫ){ǳ.Add(Ë);}else if(É==ǫ){ǵ.Add(Ë);}ǂ(H);}
-return true;}void Ô(){if(!Me.CustomData.Contains(ɐ)){Me.CustomData=(Ǽ?ǽ:Ǿ)+ɐ;}}void Õ(){if(ɕ!=null){var Æ=new List<
-MyInventoryItem>();ɕ.GetInventory(1).GetItems(Æ);var Ö=new List<MyProductionItem>();ɕ.GetQueue(Ö);if(Æ.Count==0)return;ɕ.CustomName=ɖ;
-MyDefinitionId Ó=Ö[0].BlueprintId;MyDefinitionId H=Æ[0].Type;if(Æ.Count==1&&Ö.Count==1&&ɕ.Mode==MyAssemblerMode.Assembly&&Ó==ɗ){if(ɖ.
-Contains(learnKeyword)&&!ɖ.Contains(learnManyKeyword))ɕ.CustomName=ɖ.Replace(" "+learnKeyword,"").Replace(learnKeyword+" ","");ɕ
-.ClearQueue();ɕ=null;ɗ=new MyDefinitionId();ɜ="Learned new Blueprint!\n'"+Ó.ToString().Replace(ǥ,"")+"'\nproduces: '"+H.
-ToString().Replace(ǥ,"")+"'";ǁ(H,Ó);ƛ(H,Ó);return;}else if(Ö.Count!=1){ƞ(
-"Blueprint learning aborted!\nExactly 1 itemstack in the queue is needed to learn new recipes!");}}ɕ=null;ɗ=new MyDefinitionId();foreach(var Ā in ɟ){var Ö=new List<MyProductionItem>();Ā.GetQueue(Ö);if(Ö.Count==1&&Ā.
-Mode==MyAssemblerMode.Assembly){MyDefinitionId Ó=Ö[0].BlueprintId;if(Ā.GetInventory(1).ItemCount!=0){IMyTerminalBlock Á=O(Ā,
-ɨ);if(Á!=null){Ê("",Ā,1,Á,0);}else{ƞ("Can't learn blueprint!\nNo free containers to clear the output inventory found!");
-return;}}ɕ=Ā;ɗ=Ó;ɖ=Ā.CustomName;Ā.CustomName="Learning "+Ó.SubtypeName+" in: "+Ā.CustomName;return;}}}bool ƕ(MyDefinitionId Ó)
-{try{foreach(var Ā in ɝ){if(Ā.CanUseBlueprint(Ó))return true;}}catch{return false;}return false;}void Ɩ(MyDefinitionId H)
-{if(ɝ.Count==0)return;if(H.TypeId.ToString()==ǥ+ȇ||H.TypeId.ToString()==ǥ+Ǧ)return;MyDefinitionId Ó;bool Ɠ=Ǹ.TryGetValue(
-H,out Ó);if(Ɠ)Ɠ=ƕ(Ó);if(!Ɠ){var Ɨ=new List<string>{"BP","","Component","Magazine","_Blueprint"};bool Ƙ=false;foreach(var
-ƙ in Ɨ){string ƚ=Ǭ+H.SubtypeId.ToString().Replace("Item","")+ƙ;MyDefinitionId.TryParse(ƚ,out Ó);Ƙ=ƕ(Ó);if(Ƙ){ǁ(H,Ó);ƛ(H,Ó
-);Ɠ=true;return;}}}}void ƛ(MyDefinitionId H,MyDefinitionId Ó){Ô();var Ð=Me.CustomData.Split('\n');for(var X=0;X<Ð.Length;
-X++){if(!Ð[X].Contains(H.ToString()))continue;var Ò=Ð[X].Split(';');Ð[X]=Ò[0]+";"+Ó.ToString();Me.CustomData=String.Join(
-"\n",Ð);return;}}void Ɲ(MyDefinitionId H){Ô();var Ð=Me.CustomData.Split('\n').ToList();Ð.RemoveAll(X=>X.Contains(H.ToString(
-)));Me.CustomData=String.Join("\n",Ð);}void ƞ(string û){Ɉ.Add(û);ɉ.Add(û);Ĳ=Ɉ.ElementAt(0);}void Ɵ(){Me.CustomData="";
-foreach(var N in ɭ){List<string>Ð=N.CustomData.Replace(" ","").TrimEnd('\n').Split('\n').ToList();Ð.RemoveAll(Ñ=>!Ñ.Contains(
-"=")||Ñ.Contains("=0"));N.CustomData=string.Join("\n",Ð);}Echo("Stored items deleted!\n");if(ɭ.Count>0)Echo(
-"Also deleted itemlists of "+ɭ.Count+" Special containers!\n");Echo("Please hit 'Recompile'!\n\nScript stopped!");}void Ơ(){Ȅ.Clear();List<
-IMyTerminalBlock>ơ=ɞ.ToList<IMyTerminalBlock>();List<IMyTerminalBlock>Ƣ=ȱ.ToList<IMyTerminalBlock>();ƣ(Ȳ,0);ƣ(ơ,1);ƣ(Ƣ,1);}void ƣ(List<
-IMyTerminalBlock>Ɯ,int J){for(int X=0;X<Ɯ.Count;X++){var Æ=new List<MyInventoryItem>();Ɯ[X].GetInventory(J).GetItems(Æ);for(int Ɖ=0;Ɖ<Æ.
-Count;Ɖ++){MyDefinitionId H=Æ[Ɖ].Type;if(Ȅ.ContainsKey(H)){Ȅ[H]+=(double)Æ[Ɖ].Amount;}else{Ȅ[H]=(double)Æ[Ɖ].Amount;}}}}
-double G(MyDefinitionId H){double Ɗ;Ȅ.TryGetValue(H,out Ɗ);return Ɗ;}void Ƌ(string ƌ){if(!Ȱ.ContainsKey(ƌ)){Ȱ[ƌ]=0.5;}}double
-ƍ(string ƌ){double Ɗ;ƌ=ƌ.Replace(ǥ+ȇ+"/","");Ȱ.TryGetValue(ƌ,out Ɗ);return Ɗ!=0?Ɗ:0.5;}void Ǝ(){Ƕ.Clear();foreach(
-IMyAssembler Ā in ɝ){var Ö=new List<MyProductionItem>();Ā.GetQueue(Ö);if(Ö.Count>0&&!Ā.IsProducing){if(Ā.Mode==MyAssemblerMode.
-Assembly)ƞ("'"+Ā.CustomName+"' has a queue but is currently not assembling!\nAre there enough ingots for the craft?");if(Ā.Mode
-==MyAssemblerMode.Disassembly)ƞ("'"+Ā.CustomName+
-"' has a queue but is currently not disassembling!\nAre the items to disassemble missing?");}foreach(var u in Ö){MyDefinitionId Ó=u.BlueprintId;if(Ƕ.ContainsKey(Ó)){Ƕ[Ó]+=(double)u.Amount;}else{Ƕ[Ó]=(double)u.
-Amount;}}}}double Ə(MyDefinitionId Ó){double Ɗ;Ƕ.TryGetValue(Ó,out Ɗ);return Ɗ;}void Ɛ(MyDefinitionId H,double w){Ƿ[H]=w;}
-double Ƒ(MyDefinitionId Ó){double Ɗ;if(!Ƿ.TryGetValue(Ó,out Ɗ))Ɗ=100000;return Ɗ;}MyDefinitionId ƒ(MyDefinitionId H,out bool Ɠ
-){MyDefinitionId Ó;Ɠ=Ǹ.TryGetValue(H,out Ó);return Ó;}MyDefinitionId Ɣ(MyDefinitionId Ó){MyDefinitionId H;ǹ.TryGetValue(Ó
-,out H);return H;}bool Ƥ(MyDefinitionId Ó){return ǹ.ContainsKey(Ó);}void ǁ(MyDefinitionId H,MyDefinitionId Ó){Ǹ[H]=Ó;ǹ[Ó]
-=H;}void ǂ(MyDefinitionId H){ǭ.Add(H);Ǻ[H.SubtypeId.ToString()]=H;}MyDefinitionId ǃ(string Ë){MyDefinitionId H=new
-MyDefinitionId();Ǻ.TryGetValue(Ë,out H);return H;}StringBuilder Ǆ(IMyTextSurface e,string v,double Û,double ǅ,string ǆ=null,string Ǉ=
-null,bool m=false,bool ǈ=false){string ö=Û.ToString();string ø=ǅ.ToString();if(ǆ!=null){ö=ǆ;}if(Ǉ!=null){ø=Ǉ;}float ş=e.
-FontSize;float ŵ=e.Ń();char ǉ=' ';float Ǌ=e.Ļ(ǉ);StringBuilder ǋ=new StringBuilder(" "+Û.Ű(ǅ));ǋ=e.ń(ǉ,e.Š("99999.9%")-e.Š(ǋ)).
-Append(ǋ);StringBuilder ǌ=new StringBuilder(ö+" / "+ø);StringBuilder Ǎ=new StringBuilder(v+" ");StringBuilder ǎ=new
-StringBuilder();StringBuilder Ǐ;double ǀ=0;if(ǅ>0)ǀ=Û/ǅ>=1?1:Û/ǅ;if(ǈ&&!m){if(ş<=0.5||(ş<=1&&ŵ>512)){Ǐ=e.ń(ǉ,ŵ*0.4-e.Š(Ǎ)-e.Š(ö+" /")
-);Ǎ.Append(Ǐ).Append(ǌ);Ǐ=e.ń(ǉ,ŵ*0.6-e.Š(Ǎ));Ǎ.Append(Ǐ);Ǎ.Append(ǐ(e,ŵ-e.Š(Ǎ)-e.Š(ǋ),ǀ));Ǎ.Append(ǋ);}else{Ǐ=e.ń(ǉ,ŵ*
-0.5-e.Š(Ǎ));Ǎ.Append(Ǐ);Ǎ.Append(ǐ(e,ŵ-e.Š(Ǎ)-e.Š(ǋ),ǀ));Ǎ.Append(ǋ);}}else{if(ş<=0.6||(ş<=1&&ŵ>512)){Ǐ=e.ń(ǉ,ŵ*0.5-e.Š(Ǎ)-
-e.Š(ö+" /"));Ǎ.Append(Ǐ).Append(ǌ);Ǐ=e.ń(ǉ,ŵ-e.Š(Ǎ)-e.Š(ǋ));Ǎ.Append(Ǐ).Append(ǋ);if(!m){ǎ=ǐ(e,ŵ,ǀ).Append("\n");}}else{Ǐ
-=e.ń(ǉ,ŵ-e.Š(Ǎ)-e.Š(ǌ));Ǎ.Append(Ǐ).Append(ǌ);if(!m){ǎ=ǐ(e,ŵ-e.Š(ǋ),ǀ);ǎ.Append(ǋ).Append("\n");}}}return Ǎ.Append("\n").
-Append(ǎ);}StringBuilder ǐ(IMyTextSurface e,float Ş,double ǀ){StringBuilder Ƴ,ƥ;char Ʀ='[';char Ƨ=']';char ƨ='I';char Ʃ='.';
-float ƪ=e.Ļ(Ʀ);float ƫ=e.Ļ(Ƨ);float Ƭ=Ş-ƪ-ƫ;Ƴ=e.ń(ƨ,Ƭ*ǀ);ƥ=e.ń(Ʃ,Ƭ-e.Š(Ƴ));return new StringBuilder().Append(Ʀ).Append(Ƴ).
-Append(ƥ).Append(Ƨ);}StringBuilder ƭ=new StringBuilder("No performance Information available!");Dictionary<string,int>Ʈ=new
-Dictionary<string,int>();List<int>Ư=new List<int>(new int[100]);List<double>ư=new List<double>(new double[100]);double Ʊ,Ʋ;int ƴ=0
-;DateTime ƾ;void Ƶ(string ƶ,bool Ƅ=false){if(Ƅ){ƾ=DateTime.Now;return;}ƴ=ƴ>=99?0:ƴ+1;int Ʒ=Runtime.
-CurrentInstructionCount;if(Ʒ>Ʊ)Ʊ=Ʒ;Ư[ƴ]=Ʒ;double Ƹ=Ư.Sum()/Ư.Count;ƭ.Clear();ƭ.Append("Instructions: "+Ʒ+" / "+Runtime.MaxInstructionCount+"\n"
-);ƭ.Append("Max. Instructions: "+Ʊ+" / "+Runtime.MaxInstructionCount+"\n");ƭ.Append("Avg. Instructions: "+Math.Floor(Ƹ)+
-" / "+Runtime.MaxInstructionCount+"\n\n");double ƹ=(DateTime.Now-ƾ).TotalMilliseconds;if(ƹ>Ʋ&&Ʈ.ContainsKey(ƶ))Ʋ=ƹ;ư[ƴ]=ƹ;
-double ƺ=ư.Sum()/ư.Count;ƭ.Append("Last runtime: "+Math.Round(ƹ,4)+" ms\n");ƭ.Append("Max. runtime: "+Math.Round(Ʋ,4)+" ms\n")
-;ƭ.Append("Avg. runtime: "+Math.Round(ƺ,4)+" ms\n\n");ƭ.Append("Instructions per Method:\n");Ʈ[ƶ]=Ʒ;foreach(var u in Ʈ.
-OrderByDescending(X=>X.Value)){ƭ.Append("- "+u.Key+": "+u.Value+"\n");}ƭ.Append("\n");}bool ƻ(double Û=10){return Runtime.
-CurrentInstructionCount>Û*1000;}List<IMyTerminalBlock>Ƽ(string Ƈ,string[]ƽ=null){string ƿ="[IsyLCD]";var ƈ=new List<IMyTerminalBlock>();
-GridTerminalSystem.GetBlocksOfType<IMyTextSurfaceProvider>(ƈ,ŏ=>ŏ.IsSameConstructAs(Me)&&(ŏ.CustomName.Contains(Ƈ)||(ŏ.CustomName.Contains
-(ƿ)&&ŏ.CustomData.Contains(Ƈ))));var ţ=ƈ.FindAll(ŏ=>ŏ.CustomName.Contains(Ƈ));foreach(var e in ţ){e.CustomName=e.
-CustomName.Replace(Ƈ,"").Replace(" "+Ƈ,"").TrimEnd(' ');bool Ő=false;if(e is IMyTextSurface){if(!e.CustomName.Contains(ƿ))Ő=true;
-if(!e.CustomData.Contains(Ƈ))e.CustomData="@0 "+Ƈ+(ƽ!=null?"\n"+String.Join("\n",ƽ):"");}else if(e is
-IMyTextSurfaceProvider){if(!e.CustomName.Contains(ƿ))Ő=true;int ő=(e as IMyTextSurfaceProvider).SurfaceCount;for(int X=0;X<ő;X++){if(!e.
-CustomData.Contains("@"+X)){e.CustomData+=(e.CustomData==""?"":"\n\n")+"@"+X+" "+Ƈ+(ƽ!=null?"\n"+String.Join("\n",ƽ):"");break;}}}
-else{ƈ.Remove(e);}if(Ő)e.CustomName+=" "+ƿ;}return ƈ;}
-}class Œ:IComparer<MyDefinitionId>{public int Compare(MyDefinitionId œ,MyDefinitionId Ŕ){return œ.ToString().CompareTo(Ŕ.
-ToString());}}class ŕ:IEqualityComparer<MyInventoryItem>{public bool Equals(MyInventoryItem œ,MyInventoryItem Ŕ){return œ.
-ToString()==Ŕ.ToString();}public int GetHashCode(MyInventoryItem u){return u.ToString().GetHashCode();}}public static partial
-class Ŗ{private static Dictionary<char,float>ŗ=new Dictionary<char,float>();public static void ř(string š,float Ś){foreach(
-char ś in š){ŗ[ś]=Ś;}}public static void Ŝ(){if(ŗ.Count>0)return;ř(
-"3FKTabdeghknopqsuy£µÝàáâãäåèéêëðñòóôõöøùúûüýþÿāăąďđēĕėęěĝğġģĥħĶķńņňŉōŏőśŝşšŢŤŦũūŭůűųŶŷŸșȚЎЗКЛбдекруцяёђћўџ",18);ř("ABDNOQRSÀÁÂÃÄÅÐÑÒÓÔÕÖØĂĄĎĐŃŅŇŌŎŐŔŖŘŚŜŞŠȘЅЊЖф□",22);ř("#0245689CXZ¤¥ÇßĆĈĊČŹŻŽƒЁЌАБВДИЙПРСТУХЬ€",20);ř(
-"￥$&GHPUVY§ÙÚÛÜÞĀĜĞĠĢĤĦŨŪŬŮŰŲОФЦЪЯжы†‡",21);ř("！ !I`ijl ¡¨¯´¸ÌÍÎÏìíîïĨĩĪīĮįİıĵĺļľłˆˇ˘˙˚˛˜˝ІЇії‹›∙",9);ř("？7?Jcz¢¿çćĉċčĴźżžЃЈЧавийнопсъьѓѕќ",17);ř(
-"（）：《》，。、；【】(),.1:;[]ft{}·ţťŧț",10);ř("+<=>E^~¬±¶ÈÉÊË×÷ĒĔĖĘĚЄЏЕНЭ−",19);ř("L_vx«»ĹĻĽĿŁГгзлхчҐ–•",16);ř("\"-rª­ºŀŕŗř",11);ř("WÆŒŴ—…‰",32);ř("'|¦ˉ‘’‚",7)
-;ř("@©®мшњ",26);ř("mw¼ŵЮщ",28);ř("/ĳтэє",15);ř("\\°“”„",13);ř("*²³¹",12);ř("¾æœЉ",29);ř("%ĲЫ",25);ř("MМШ",27);ř("½Щ",30);
-ř("ю",24);ř("ј",8);ř("љ",23);ř("ґ",14);ř("™",31);}public static Vector2 ŝ(this IMyTextSurface þ,StringBuilder û){Ŝ();
-Vector2 Ş=new Vector2();if(þ.Font=="Monospace"){float ş=þ.FontSize;Ş.X=(float)(û.Length*19.4*ş);Ş.Y=(float)(28.8*ş);return Ş;}
-else{float ş=(float)(þ.FontSize*0.779);foreach(char ś in û.ToString()){try{Ş.X+=ŗ[ś]*ş;}catch{}}Ş.Y=(float)(28.8*þ.FontSize)
-;return Ş;}}public static float Š(this IMyTextSurface e,StringBuilder û){Vector2 ł=e.ŝ(û);return ł.X;}public static float
-Š(this IMyTextSurface e,string û){Vector2 ł=e.ŝ(new StringBuilder(û));return ł.X;}public static float Ļ(this
-IMyTextSurface e,char ļ){float Ľ=Š(e,new string(ļ,1));return Ľ;}public static int ľ(this IMyTextSurface e){Vector2 Ŀ=e.SurfaceSize;
-float ŀ=e.TextureSize.Y;Ŀ.Y*=512/ŀ;float Ł=Ŀ.Y*(100-e.TextPadding*2)/100;Vector2 ł=e.ŝ(new StringBuilder("T"));return(int)(Ł/
-ł.Y);}public static float Ń(this IMyTextSurface e){Vector2 Ŀ=e.SurfaceSize;float ŀ=e.TextureSize.Y;Ŀ.X*=512/ŀ;return Ŀ.X*
-(100-e.TextPadding*2)/100;}public static StringBuilder ń(this IMyTextSurface e,char Ņ,double ņ){int Ň=(int)(ņ/Ļ(e,Ņ));if(
-Ň<0)Ň=0;return new StringBuilder().Append(Ņ,Ň);}private static DateTime ň=DateTime.Now;private static Dictionary<int,List
-<int>>ŉ=new Dictionary<int,List<int>>();public static StringBuilder Ŋ(this IMyTextSurface e,StringBuilder û,int ŋ=3,bool
-ĝ=true,int ħ=0){int Ō=e.GetHashCode();if(!ŉ.ContainsKey(Ō)){ŉ[Ō]=new List<int>{1,3,ŋ,0};}int ō=ŉ[Ō][0];int Ř=ŉ[Ō][1];int
-Ŏ=ŉ[Ō][2];int Ţ=ŉ[Ō][3];var Ŵ=û.ToString().TrimEnd('\n').Split('\n');List<string>Ĥ=new List<string>();if(ħ==0)ħ=e.ľ();
-float ŵ=e.Ń();StringBuilder ñ,ĭ=new StringBuilder();for(int X=0;X<Ŵ.Length;X++){if(X<ŋ||X<Ŏ||Ĥ.Count-Ŏ>ħ||e.Š(Ŵ[X])<=ŵ){Ĥ.Add
-(Ŵ[X]);}else{try{ĭ.Clear();float Ŷ,ŷ;var Ÿ=Ŵ[X].Split(' ');string Ź=System.Text.RegularExpressions.Regex.Match(Ŵ[X],
-@"\d+(\.|\:)\ ").Value;ñ=e.ń(' ',e.Š(Ź));foreach(var ź in Ÿ){Ŷ=e.Š(ĭ);ŷ=e.Š(ź);if(Ŷ+ŷ>ŵ){Ĥ.Add(ĭ.ToString());ĭ=new StringBuilder(ñ+ź+
-" ");}else{ĭ.Append(ź+" ");}}Ĥ.Add(ĭ.ToString());}catch{Ĥ.Add(Ŵ[X]);}}}if(ĝ){if(Ĥ.Count>ħ){if(DateTime.Now.Second!=Ţ){Ţ=
-DateTime.Now.Second;if(Ř>0)Ř--;if(Ř<=0)Ŏ+=ō;if(Ŏ+ħ-ŋ>=Ĥ.Count&&Ř<=0){ō=-1;Ř=3;}if(Ŏ<=ŋ&&Ř<=0){ō=1;Ř=3;}}}else{Ŏ=ŋ;ō=1;Ř=3;}ŉ[Ō][
-0]=ō;ŉ[Ō][1]=Ř;ŉ[Ō][2]=Ŏ;ŉ[Ō][3]=Ţ;}else{Ŏ=ŋ;}StringBuilder Ż=new StringBuilder();for(var Ñ=0;Ñ<ŋ;Ñ++){Ż.Append(Ĥ[Ñ]+"\n"
-);}for(var Ñ=Ŏ;Ñ<Ĥ.Count;Ñ++){Ż.Append(Ĥ[Ñ]+"\n");}return Ż;}public static Dictionary<IMyTextSurface,string>ż(this
-IMyTerminalBlock I,string Ƈ,Dictionary<string,string>ž=null){var ſ=new Dictionary<IMyTextSurface,string>();if(I is IMyTextSurface){ſ[I
-as IMyTextSurface]=I.CustomData;}else if(I is IMyTextSurfaceProvider){var ƀ=System.Text.RegularExpressions.Regex.Matches(I
-.CustomData,@"@(\d) *("+Ƈ+@")");int Ɓ=(I as IMyTextSurfaceProvider).SurfaceCount;foreach(System.Text.RegularExpressions.
-Match Ƃ in ƀ){int ƃ=-1;if(int.TryParse(Ƃ.Groups[1].Value,out ƃ)){if(ƃ>=Ɓ)continue;string Ð=I.CustomData;int Ƅ=Ð.IndexOf("@"+ƃ
-);int ƅ=Ð.IndexOf("@"+(ƃ+1))-Ƅ;string ÿ=ƅ<=0?Ð.Substring(Ƅ):Ð.Substring(Ƅ,ƅ);ſ[(I as IMyTextSurfaceProvider).GetSurface(ƃ
-)]=ÿ;}}}return ſ;}public static bool Ɔ(this string ÿ,string ß){var Ð=ÿ.Replace(" ","").Split('\n');foreach(var Ñ in Ð){if
-(Ñ.StartsWith(ß+"=")){try{return Convert.ToBoolean(Ñ.Replace(ß+"=",""));}catch{return true;}}}return true;}public static
-string Ž(this string ÿ,string ß){var Ð=ÿ.Replace(" ","").Split('\n');foreach(var Ñ in Ð){if(Ñ.StartsWith(ß+"=")){return Ñ.
-Replace(ß+"=","");}}return"";}}public static partial class Ŗ{public static bool Ť(this double Û,double ť,double ø,bool Ŧ=false,
-bool ŧ=false){bool Ũ=ŧ?Û>ť:Û>=ť;bool ũ=Ŧ?Û<ø:Û<=ø;return Ũ&&ũ;}}public static partial class Ŗ{public static string Ū(this
-char ū,int Ŭ){if(Ŭ<=0){return"";}return new string(ū,Ŭ);}}public static partial class Ŗ{public static string ŭ(this double Û
-){string Ů="kL";if(Û<1){Û*=1000;Ů="L";}else if(Û>=1000&&Û<1000000){Û/=1000;Ů="ML";}else if(Û>=1000000&&Û<1000000000){Û/=
-1000000;Ů="BL";}else if(Û>=1000000000){Û/=1000000000;Ů="TL";}return Math.Round(Û,1)+" "+Ů;}}public static partial class Ŗ{
-public static string ů(this double Û){string Ů="";if(Û>=1000&&Û<1000000){Û/=1000;Ů=" k";}else if(Û>=1000000&&Û<1000000000){Û/=
-1000000;Ů=" M";}else if(Û>=1000000000){Û/=1000000000;Ů=" B";}return Math.Round(Û,1)+Ů;}}public static partial class Ŗ{public
-static string Ű(this double ű,double Ų){double ų=Math.Round(ű/Ų*100,1);if(Ų==0){return"0%";}else{return ų+"%";}}public static
-string Ű(this float ű,float Ų){double ų=Math.Round(ű/Ų*100,1);if(Ų==0){return"0%";}else{return ų+"%";}}
+List<IMyTerminalBlock>ʪ=new List<IMyTerminalBlock>();List<IMyTerminalBlock>ʩ=new List<IMyTerminalBlock>();List<
+IMyTerminalBlock>ʫ=new List<IMyTerminalBlock>();List<IMyTerminalBlock>ʬ=new List<IMyTerminalBlock>();List<IMyTerminalBlock>ʵ=new List<
+IMyTerminalBlock>();List<IMyTerminalBlock>ʿ=new List<IMyTerminalBlock>();List<IMyTerminalBlock>ʽ=new List<IMyTerminalBlock>();List<
+IMyTerminalBlock>ʼ=new List<IMyTerminalBlock>();List<IMyShipConnector>ʻ=new List<IMyShipConnector>();List<IMyRefinery>ʺ=new List<
+IMyRefinery>();List<IMyRefinery>ʹ=new List<IMyRefinery>();List<IMyRefinery>ʸ=new List<IMyRefinery>();List<IMyRefinery>ʷ=new List<
+IMyRefinery>();List<IMyAssembler>ʾ=new List<IMyAssembler>();List<IMyAssembler>ʶ=new List<IMyAssembler>();List<IMyAssembler>ʴ=new
+List<IMyAssembler>();List<IMyAssembler>ʳ=new List<IMyAssembler>();List<IMyAssembler>ʲ=new List<IMyAssembler>();List<
+IMyGasGenerator>ʱ=new List<IMyGasGenerator>();List<IMyGasTank>ʰ=new List<IMyGasTank>();List<IMyReactor>ʯ=new List<IMyReactor>();List<
+IMyTextPanel>ʮ=new List<IMyTextPanel>();List<string>ʭ=new List<string>();HashSet<IMyCubeGrid>ʨ=new HashSet<IMyCubeGrid>();HashSet<
+IMyCubeGrid>ʓ=new HashSet<IMyCubeGrid>();List<IMyTerminalBlock>ʝ=new List<IMyTerminalBlock>();List<IMyTerminalBlock>ʑ=new List<
+IMyTerminalBlock>();List<IMyTerminalBlock>ʐ=new List<IMyTerminalBlock>();List<IMyTerminalBlock>ʏ=new List<IMyTerminalBlock>();List<
+IMyTerminalBlock>ʎ=new List<IMyTerminalBlock>();List<IMyTerminalBlock>ʍ=new List<IMyTerminalBlock>();List<IMyTerminalBlock>ʌ=new List<
+IMyTerminalBlock>();HashSet<string>ʋ=new HashSet<string>();IMyTerminalBlock ʊ;IMyInventory ʉ;IMyTerminalBlock ʈ;IMyTerminalBlock ʇ,ʆ;
+bool ʅ=false;int ʄ=0;int ʃ=0;int ʒ=0;int ʂ=0;int ʔ=0;int ʧ=0;int ʥ=0;int ʤ=0;int ʣ=0;int ʢ=0;int ʡ=0;int ʠ=0;int ʟ=0;int ʦ=0
+;string[]ʞ={"/","-","\\","|"};int ʜ=0;List<String>ʛ=new List<string>();string ʚ="";List<IMyTerminalBlock>ʙ=new List<
+IMyTerminalBlock>();List<IMyTerminalBlock>ʘ=new List<IMyTerminalBlock>();List<IMyTerminalBlock>ʗ=new List<IMyTerminalBlock>();List<
+IMyTerminalBlock>ʖ=new List<IMyTerminalBlock>();List<IMyTerminalBlock>ʕ=new List<IMyTerminalBlock>();StringBuilder ʁ=new StringBuilder()
+;string[]Ƶ={"showHeading=true","showWarnings=true","showContainerStats=true","showManagedBlocks=true",
+"showLastAction=true","scrollTextIfNeeded=true"};string[]Ș={"showHeading=true","scrollTextIfNeeded=true"};string[]ȹ={"showHeading=true",
+"scrollTextIfNeeded=false"};string ŕ;int ȸ=0;bool ȷ=false;string ȶ="";bool ȵ=false;bool ȴ=false;bool Ⱥ=false;HashSet<string>ȳ=new HashSet<string>(
+);HashSet<string>ȱ=new HashSet<string>();int Ȱ=0;int ȯ=0;int Ȯ=0;bool ȭ=false;bool Ȭ=true;bool ȫ=false;int Ȳ=0;string ȼ=
+"itemID;blueprintID";Dictionary<string,string>Ʌ=new Dictionary<string,string>(){{"oreContainer",oreContainerKeyword},{"ingotContainer",
+ingotContainerKeyword},{"componentContainer",componentContainerKeyword},{"toolContainer",toolContainerKeyword},{"ammoContainer",
+ammoContainerKeyword},{"bottleContainer",bottleContainerKeyword},{"specialContainer",specialContainerKeyword},{"oreBalancing","true"},{
+"iceBalancing","true"},{"uraniumBalancing","true"}};string ɏ="Isys/Dori Autocrafting";string ɍ="Remove a line to show this item on the LCD again!\nAdd an amount to manage the item without being on the LCD.\nExample: '-SteelPlate=1000'"
+;char[]Ɍ={'=','>','<'};IMyAssembler ɋ;string Ɋ="";MyDefinitionId ɉ;int Ɉ=0;HashSet<string>ɇ=new HashSet<string>{"Uranium"
+,"Silicon","Silver","Gold","Platinum","Magnesium","Iron","Nickel","Cobalt","Stone","Scrap"};List<MyItemType>Ɏ=new List<
+MyItemType>();List<MyItemType>Ɇ=new List<MyItemType>();Dictionary<string,double>Ʉ=new Dictionary<string,double>(){{"Cobalt",0.3},{
+"Gold",0.01},{"Iron",0.7},{"Magnesium",0.007},{"Nickel",0.4},{"Platinum",0.005},{"Silicon",0.7},{"Silver",0.1},{"Stone",0.014}
+,{"Uranium",0.01}};const string Ƀ="MyObjectBuilder_";const string ɂ="Ore";const string Ɂ="Ingot";const string ɀ=
+"Component";const string ȿ="AmmoMagazine";const string Ⱦ="OxygenContainerObject";const string Ƚ="GasContainerObject";const string Ȫ
+="PhysicalGunObject";const string Ȗ="PhysicalObject";const string ȟ="ConsumableItem";const string Ȕ="Datapad";const
+string ȓ=Ƀ+"BlueprintDefinition/";SortedSet<MyDefinitionId>Ȓ=new SortedSet<MyDefinitionId>(new ų());SortedSet<string>ȑ=new
+SortedSet<string>();SortedSet<string>Ȑ=new SortedSet<string>();SortedSet<string>ȏ=new SortedSet<string>();SortedSet<string>Ȏ=new
+SortedSet<string>();SortedSet<string>ȍ=new SortedSet<string>();SortedSet<string>Ȍ=new SortedSet<string>();SortedSet<string>ȋ=new
+SortedSet<string>();SortedSet<string>Ȋ=new SortedSet<string>();SortedSet<string>ȉ=new SortedSet<string>();SortedSet<string>Ȉ=new
+SortedSet<string>();Dictionary<MyDefinitionId,double>ȇ=new Dictionary<MyDefinitionId,double>();Dictionary<MyDefinitionId,double>Ȇ
+=new Dictionary<MyDefinitionId,double>();Dictionary<MyDefinitionId,double>ȕ=new Dictionary<MyDefinitionId,double>();
+Dictionary<MyDefinitionId,int>ȅ=new Dictionary<MyDefinitionId,int>();Dictionary<MyDefinitionId,MyDefinitionId>ȗ=new Dictionary<
+MyDefinitionId,MyDefinitionId>();Dictionary<MyDefinitionId,MyDefinitionId>ȩ=new Dictionary<MyDefinitionId,MyDefinitionId>();Dictionary
+<string,MyDefinitionId>ȧ=new Dictionary<string,MyDefinitionId>();Dictionary<string,string>Ȧ=new Dictionary<string,string>
+();Dictionary<string,IMyTerminalBlock>ȥ=new Dictionary<string,IMyTerminalBlock>();bool Ȥ=false;string ȣ="station_mode;\n"
+;string Ȣ="ship_mode;\n";string ȡ="[PROTECTED] ";string Ȩ="";string Ƞ="";string Ȟ="";DateTime ȝ;int Ȝ=0;string ț=
+"Startup";string[]Ț={"Get inventory blocks","Find new items","Create item lists","Name correction","Assign containers",
+"Fill special containers","Sort cargo","Container balancing","Internal sorting","Add fill level to names","Get global item amount",
+"Get assembler queue","Autocrafting","Sort assembler queue","Clean up assemblers","Learn unknown blueprints","Fill refineries",
+"Ore balancing","Ice balancing","Uranium balancing"};string[]ș={"Initializing script","","Getting inventory blocks",
+"Loading saved items","Clearing assembler queues","Checking type containers","Setting script mode","Starting script",""};Program(){
+inventoryFullBuffer/=1000;assembleMargin/=100;disassembleMargin/=100;Runtime.UpdateFrequency=UpdateFrequency.Update10;}void Main(string ɐ){
+if(ȸ>=10){throw new Exception("Too many errors in script step "+Ȯ+":\n"+ț+"\n\nPlease recompile or try the reset argument!\nSupport: https://discord.gg/gY9aUUy\nScript stoppped!\n\nLast error:\n"
++ȶ+"\n");}try{if(Ȭ){ț=ș[Ȯ];ɲ();return;}if(ɐ!=""){Ȟ=ɐ;Ȯ=1;Ƞ="";ȝ=DateTime.Now;Ȝ=ȗ.Count;}if(useDynamicScriptSpeed){if(Ȱ>0)
+{Ǧ("Dynamic script speed control");Í("..");Ȱ--;return;}}if(ȯ<extraScriptTicks){if(extraScriptTicks-ȯ>=10){Runtime.UpdateFrequency=UpdateFrequency.Update10;ȯ+=10;}else{
+Runtime.UpdateFrequency=UpdateFrequency.Update1;ȯ++;}return;}else{Runtime.UpdateFrequency=UpdateFrequency.Update10;}if(ȫ){if(Ȳ==0)ő();if(Ȳ==1)Ŏ();if(Ȳ==2)ŗ();if(Ȳ==3)Ŀ(
+);if(Ȳ==4)ļ();if(Ȳ>4)Ȳ=0;ȫ=false;return;}if(Ȯ==0||ȴ||ʅ){if(!Ⱥ)ɞ();if(ʅ)return;ȴ=false;Ⱥ=false;if(!Ǥ()){ʘ=ǣ(mainLCDKeyword
+,Ƶ,defaultFont,defaultFontSize,defaultPadding);ʗ=ǣ(warningsLCDKeyword,Ș,defaultFont,defaultFontSize,defaultPadding);ʙ=ǣ(
+actionsLCDKeyword,ȹ,defaultFont,defaultFontSize,defaultPadding);ʖ=ǣ(performanceLCDKeyword,Ș,defaultFont,defaultFontSize,defaultPadding);ʕ
+=ǣ(inventoryLCDKeyword,null,defaultFont,defaultFontSize,defaultPadding);}else{ȴ=true;Ⱥ=true;return;}}if(!Ȥ)ɫ();if(ɰ(Ȟ))
+return;ȯ=0;ȫ=true;if(showTimeStamp){ʚ=DateTime.Now.ToString(timeFormat)+":\n";}if(Ȯ==1){Ú();}if(Ȯ==2){ß();}if(Ȯ==3){if(
+enableNameCorrection)ό();}if(Ȯ==4){if(autoContainerAssignment){if(unassignEmptyContainers)ϑ();if(assignNewContainers)ɛ();}}if(Ȯ==5){if(ʌ.
+Count!=0)Ϯ();}if(Ȯ==6){if(!Ϛ())ȭ=true;}if(Ȯ==7){if(balanceTypeContainers)Β();}if(Ȯ==8){θ();}if(Ȯ==9){ϴ(ʿ);ϴ(ʌ);}if(Ȯ==10){ƺ()
+;}if(Ȯ==11){if(enableAutocrafting||enableAutodisassembling)ǃ();}if(Ȯ==12){ː();}if(Ȯ==13){if(splitAssemblerTasks)Ο();if(
+sortAssemblerQueue)β();}if(Ȯ==14){if(enableAssemblerCleanup)γ();if(enableBasicIngotCrafting){if(ʺ.Count>0){enableBasicIngotCrafting=false;
+}else{Ε();}}}if(Ȯ==15){Û();}if(Ȯ==16){ˆ();}if(Ȯ==17){if(enableOreBalancing)ˁ();if(sortRefiningQueue){ˏ(ʸ,Ɏ);ˏ(ʷ,Ɇ);}}if(Ȯ
+==18){if(enableIceBalancing)Ĩ();}if(Ȯ==19){if(enableUraniumBalancing){ç("uraniumBalancing","true");Ċ();}else if(!
+enableUraniumBalancing&&é("uraniumBalancing")=="true"){ç("uraniumBalancing","false");foreach(IMyReactor ą in ʯ){ą.UseConveyorSystem=true;}}}Ǧ(
+ț);Í();Ȱ=(int)Math.Floor((ǭ>20?20:ǭ)/maxCurrentMs);if(ȭ){ȭ=false;}else if(Ȯ>=19){Ȯ=0;ț=Ț[0];ȳ=new HashSet<string>(ȱ);ȱ.
+Clear();if(ȸ>0)ȸ--;if(ȳ.Count==0)ŕ=null;}else{Ȯ++;ț=Ț[Ȯ];}}catch(Exception e){ɵ(e);Ƽ("Critical error in script step:\n"+ț+
+" (ID: "+Ȯ+")\n\n"+e);}}void ɵ(Exception ɳ){ȸ++;ȴ=true;ȫ=false;ʅ=false;ȶ=ɳ.ToString();}void ɲ(){string ɱ="..";if(Ȯ>=0)Echo(ș[0]+
+ɱ+" ("+(Ȯ+1)+"/10)\n");if(Ȯ>=2){Echo(ș[2]+ɱ);if(Ȯ==2)ɞ();if(ʅ)return;}if(Ȯ>=3){Echo(ș[3]+ɱ);if(Ȯ==3){if(!ä()){ȵ=true;
+enableAutocrafting=false;enableAutodisassembling=false;}}Echo("-> Loaded "+Ȓ.Count+" items.");if(ȵ){Echo("-> No assemblers found!");Echo(
+"-> Autocrafting deactivated!");}}if(Ȯ>=4){if(enableAutocrafting||enableAutodisassembling){Echo(ș[4]+ɱ);if(Ȯ==4){GridTerminalSystem.GetBlocksOfType<
+IMyTextPanel>(ʮ,È=>È.IsSameConstructAs(Me)&&È.CustomName.Contains(autocraftingKeyword));if(ʮ.Count>0){foreach(var ǂ in ʾ){ǂ.Mode=
+MyAssemblerMode.Disassembly;ǂ.ClearQueue();ǂ.Mode=MyAssemblerMode.Assembly;ǂ.ClearQueue();}}}}else{Echo(
+"Skipped: Assembler queue clearing");}}if(Ȯ>=5){Echo(ș[5]+ɱ);if(Ȯ==5)ɤ();if(Ȯ==5)ɥ();}if(Ȯ>=6){if(scriptMode=="station"){Ȥ=true;}else if(Me.CubeGrid.
+IsStatic&&scriptMode!="ship"){Ȥ=true;}Echo(ș[6]+" to: "+(Ȥ?"station..":"ship.."));if(Ȯ==6)Me.CustomData=(Ȥ?ȣ:Ȣ)+Me.CustomData.
+Replace(ȣ,"").Replace(Ȣ,"");}if(Ȯ>=7){Echo("\n"+ș[7]);}if(Ȯ>=8){Ȯ=1;ț=Ț[8];Ȭ=false;return;}Ȯ++;return;}bool ɰ(string ɐ){if(ɐ.
+Contains("pauseThisPB")){Echo("Script execution paused!\n");var ɴ=ɐ.Split(';');if(ɴ.Length==3){Echo("Found:");Echo("'"+ɴ[1]+"'")
+;Echo("on grid:");Echo("'"+ɴ[2]+"'");Echo("also running the script.\n");Echo("Type container protection: "+(
+protectTypeContainers?"ON":"OFF")+"\n");Echo("Everything else is managed by the other script.");}return true;}bool ɯ=true;bool ɮ=true;bool ɭ=
+true;if(ɐ.EndsWith(" true")){ɭ=false;}else if(ɐ.EndsWith(" false")){ɮ=false;ɭ=false;}if(ɐ=="reset"){ƻ();return true;}else if
+(ɐ=="findBlueprints"){if(!ǈ()){Echo("Checked "+Ɉ+" / "+Ȓ.Count+" saved items.");return true;}else{Ƞ="Checked all "+Ȓ.
+Count+" saved items! Found "+(ȗ.Count-Ȝ)+" new autocrafting blueprints!";}}else if(ɐ=="showCountdown"){}else if(ɐ.StartsWith(
+"balanceTypeContainers")){Ȩ="Balance type containers";if(ɭ)ɮ=!balanceTypeContainers;balanceTypeContainers=ɮ;}else if(ɐ.StartsWith(
+"showFillLevel")){Ȩ="Show fill level";if(ɭ)ɮ=!showFillLevel;showFillLevel=ɮ;}else if(ɐ.StartsWith("autoContainerAssignment")){Ȩ=
+"Auto assign containers";if(ɭ)ɮ=!autoContainerAssignment;autoContainerAssignment=ɮ;}else if(ɐ.StartsWith("assignNewContainers")){Ȩ=
+"Assign new containers";if(ɭ)ɮ=!assignNewContainers;assignNewContainers=ɮ;}else if(ɐ.StartsWith("unassignEmptyContainers")){Ȩ=
+"Unassign empty containers";if(ɭ)ɮ=!unassignEmptyContainers;unassignEmptyContainers=ɮ;}else if(ɐ.StartsWith("oresIngotsInOne")){Ȩ=
+"Assign ores and ingots as one";if(ɭ)ɮ=!oresIngotsInOne;oresIngotsInOne=ɮ;}else if(ɐ.StartsWith("toolsAmmoBottlesInOne")){Ȩ=
+"Assign tools, ammo and bottles as one";if(ɭ)ɮ=!toolsAmmoBottlesInOne;toolsAmmoBottlesInOne=ɮ;}else if(ɐ.StartsWith("fillBottles")){Ȩ="Fill bottles";if(ɭ)ɮ=!
+fillBottles;fillBottles=ɮ;}else if(ɐ.StartsWith("enableAutocrafting")){Ȩ="Autocrafting";if(ɭ)ɮ=!enableAutocrafting;
+enableAutocrafting=ɮ;}else if(ɐ.StartsWith("enableAutodisassembling")){Ȩ="Autodisassembling";if(ɭ)ɮ=!enableAutodisassembling;
+enableAutodisassembling=ɮ;}else if(ɐ.StartsWith("showUnlearnedItems")){Ȩ="Show unlearned items";if(ɭ)ɮ=!showUnlearnedItems;showUnlearnedItems=ɮ
+;}else if(ɐ.StartsWith("useDockedAssemblers")){Ȩ="Use docked assemblers";if(ɭ)ɮ=!useDockedAssemblers;useDockedAssemblers=
+ɮ;}else if(ɐ.StartsWith("headerOnEveryScreen")){Ȩ="Show header on every autocrafting screen";if(ɭ)ɮ=!headerOnEveryScreen;
+headerOnEveryScreen=ɮ;}else if(ɐ.StartsWith("sortAssemblerQueue")){Ȩ="Sort assembler queue";if(ɭ)ɮ=!sortAssemblerQueue;sortAssemblerQueue=ɮ
+;}else if(ɐ.StartsWith("enableBasicIngotCrafting")){Ȩ="Basic ingot crafting";if(ɭ)ɮ=!enableBasicIngotCrafting;
+enableBasicIngotCrafting=ɮ;}else if(ɐ.StartsWith("disableBasicAutocrafting")){Ȩ="Disable autocrafting in survival kits";if(ɭ)ɮ=!
+disableBasicAutocrafting;disableBasicAutocrafting=ɮ;}else if(ɐ.StartsWith("allowSpecialSteal")){Ȩ="Allow special container steal";if(ɭ)ɮ=!
+allowSpecialSteal;allowSpecialSteal=ɮ;}else if(ɐ.StartsWith("enableOreBalancing")){Ȩ="Ore balancing";if(ɭ)ɮ=!enableOreBalancing;
+enableOreBalancing=ɮ;}else if(ɐ.StartsWith("enableScriptRefineryFilling")){Ȩ="Script assisted refinery filling";if(ɭ)ɮ=!
+enableScriptRefineryFilling;enableScriptRefineryFilling=ɮ;}else if(ɐ.StartsWith("sortRefiningQueue")){Ȩ="Sort refinery queue";if(ɭ)ɮ=!
+sortRefiningQueue;sortRefiningQueue=ɮ;}else if(ɐ.StartsWith("useDockedRefineries")){Ȩ="Use docked refineries";if(ɭ)ɮ=!useDockedRefineries
+;useDockedRefineries=ɮ;}else if(ɐ.StartsWith("enableIceBalancing")){Ȩ="Ice balancing";if(ɭ)ɮ=!enableIceBalancing;
+enableIceBalancing=ɮ;}else if(ɐ.StartsWith("fillOfflineGenerators")){Ȩ="Fill offline O2/H2 generators";if(ɭ)ɮ=!fillOfflineGenerators;
+fillOfflineGenerators=ɮ;}else if(ɐ.StartsWith("enableUraniumBalancing")){Ȩ="Uranium balancing";if(ɭ)ɮ=!enableUraniumBalancing;
+enableUraniumBalancing=ɮ;}else if(ɐ.StartsWith("fillOfflineReactors")){Ȩ="Fill offline reactors";if(ɭ)ɮ=!fillOfflineReactors;
+fillOfflineReactors=ɮ;}else if(ɐ.StartsWith("enableAssemblerCleanup")){Ȩ="Assembler cleanup";if(ɭ)ɮ=!enableAssemblerCleanup;
+enableAssemblerCleanup=ɮ;}else if(ɐ.StartsWith("enableInternalSorting")){Ȩ="Internal sorting";if(ɭ)ɮ=!enableInternalSorting;
+enableInternalSorting=ɮ;}else if(ɐ.StartsWith("useDynamicScriptSpeed")){Ȩ="Dynamic script speed";if(ɭ)ɮ=!useDynamicScriptSpeed;
+useDynamicScriptSpeed=ɮ;}else if(ɐ.StartsWith("excludeWelders")){Ȩ="Exclude welders";if(ɭ)ɮ=!excludeWelders;excludeWelders=ɮ;}else if(ɐ.
+StartsWith("excludeGrinders")){Ȩ="Exclude grinders";if(ɭ)ɮ=!excludeGrinders;excludeGrinders=ɮ;}else if(ɐ.StartsWith(
+"excludeDrills")){Ȩ="Exclude drills";if(ɭ)ɮ=!excludeDrills;excludeDrills=ɮ;}else if(ɐ.StartsWith("connectionCheck")){Ȩ=
+"Connection check";if(ɭ)ɮ=!connectionCheck;connectionCheck=ɮ;ɥ();}else if(ɐ.StartsWith("showNoConveyorTag")){Ȩ="Show no conveyor access";
+if(ɭ)ɮ=!showNoConveyorTag;showNoConveyorTag=ɮ;ɥ();}else if(ɐ.StartsWith("protectTypeContainers")){Ȩ=
+"Protect type containers";if(ɭ)ɮ=!protectTypeContainers;protectTypeContainers=ɮ;}else if(ɐ.StartsWith("enableNameCorrection")){Ȩ=
+"Name correction";if(ɭ)ɮ=!enableNameCorrection;enableNameCorrection=ɮ;}else{ɯ=false;}if(ɯ){TimeSpan ɬ=DateTime.Now-ȝ;if(Ƞ=="")Ƞ=Ȩ+
+" temporarily "+(ɮ?"enabled":"disabled")+"!\n";Echo(Ƞ);Echo("Continuing in "+Math.Ceiling(3-ɬ.TotalSeconds)+" seconds..");Ȟ=
+"showCountdown";if(ɬ.TotalSeconds>=3){Ǎ(Ƞ);Ȟ="";}}return ɯ;}void ɫ(){List<IMyProgrammableBlock>ɪ=new List<IMyProgrammableBlock>();
+GridTerminalSystem.GetBlocksOfType(ɪ,ɩ=>ɩ!=Me);if(Ȟ.StartsWith("pauseThisPB")||Ȟ==""){Ȟ="";foreach(var ɨ in ɪ){if(ɨ.CustomData.Contains(ȣ)
+||(ɨ.CustomData.Contains(Ȣ)&&í(ɨ)<í(Me))){Ȟ="pauseThisPB;"+ɨ.CustomName+";"+ɨ.CubeGrid.CustomName;foreach(var W in ʿ){if(
+protectTypeContainers&&!W.CustomName.Contains(ȡ)&&W.IsSameConstructAs(Me))W.CustomName=ȡ+W.CustomName;}return;}}if(Ȟ==""){foreach(var W in ʽ)
+{W.CustomName=W.CustomName.Replace(ȡ,"");}}}}void ɼ(){ʨ.Clear();ʓ.Clear();GridTerminalSystem.GetBlocksOfType(ʻ);foreach(
+var ʀ in ʻ){if(ʀ.Status!=MyShipConnectorStatus.Connected)continue;try{if(ʀ.OtherConnector.CubeGrid.IsSameConstructAs(Me.
+CubeGrid)){if(ʀ.CustomName.Contains(noSortingKeyword))ʨ.Add(ʀ.CubeGrid);if(ʀ.CustomName.Contains(noIIMKeyword))ʓ.Add(ʀ.CubeGrid)
+;}else{if(ʀ.CustomName.Contains(noSortingKeyword))ʨ.Add(ʀ.OtherConnector.CubeGrid);if(ʀ.CustomName.Contains(noIIMKeyword)
+)ʓ.Add(ʀ.OtherConnector.CubeGrid);}}catch(Exception){Ƽ("Error while checking connection status of:\n"+ʀ.Name);}}ʨ.Remove(
+Me.CubeGrid);ʓ.Remove(Me.CubeGrid);}void ɿ(){if(ʉ!=null){try{ʉ=ʊ.GetInventory(0);}catch{ʉ=null;}}if(ʉ==null){try{foreach(
+var W in ʿ){foreach(var d in ʩ){if(W==d)continue;if(W.GetInventory(0).IsConnectedTo(d.GetInventory(0))){ʊ=ʿ[0];ʉ=ʊ.
+GetInventory(0);return;}}}}catch{ʉ=null;}}}void ɾ(IMyTerminalBlock d){foreach(var u in ʓ){if(u.IsSameConstructAs(Me.CubeGrid)){if(d.
+CubeGrid==u)return;}else{if(d.CubeGrid.IsSameConstructAs(u))return;}}foreach(var C in excludedBlocks){if(d.BlockDefinition.
+SubtypeId.Contains(C))return;}if(!ι(d))return;if(d is IMyShipWelder&&excludeWelders)return;if(d is IMyShipGrinder&&
+excludeGrinders)return;if(d is IMyShipDrill&&excludeDrills)return;string Î=d.CustomName;if(Î.Contains(ȡ)){ʽ.Add(d);return;}bool ɽ=Î.
+Contains(specialContainerKeyword),ɻ=false,ɺ=false,ɹ=false,ɸ=Î.Contains(learnKeyword)||Î.Contains(learnManyKeyword),ɷ=true,ɶ=
+false;foreach(var ð in lockedContainerKeywords){if(Î.Contains(ð)){ɻ=true;break;}}foreach(var ð in manualMachineKeywords){if(Î
+.Contains(ð)){ɺ=true;break;}}if(!d.ShowInInventory&&treatNotShownAsHidden){ɹ=true;}else{foreach(var ð in
+hiddenContainerKeywords){if(Î.Contains(ð)){ɹ=true;break;}}}foreach(var u in ʨ){if(u.IsSameConstructAs(Me.CubeGrid)){if(d.CubeGrid==u)return;}
+else{if(!ɽ&&!(d is IMyReactor)&&!(d is IMyGasGenerator)){if(d.CubeGrid.IsSameConstructAs(u))return;}}}if(!ɹ)ʩ.Add(d);if(
+connectionCheck){if(ʉ!=null){if(!d.GetInventory(0).IsConnectedTo(ʉ)){ɷ=false;}}if(!ɷ){if(showNoConveyorTag)ɖ(d,"[No Conveyor]");return;
+}else{ɖ(d,"[No Conveyor]",false);}}if(Î.Contains(oreContainerKeyword)){ʝ.Add(d);ɶ=true;}if(Î.Contains(
+ingotContainerKeyword)){ʑ.Add(d);ɶ=true;}if(Î.Contains(componentContainerKeyword)){ʐ.Add(d);ɶ=true;}if(Î.Contains(toolContainerKeyword)){ʏ.
+Add(d);ɶ=true;}if(Î.Contains(ammoContainerKeyword)){ʎ.Add(d);ɶ=true;}if(Î.Contains(bottleContainerKeyword)){ʍ.Add(d);ɶ=true
+;}if(ɽ){ʌ.Add(d);if(d.CustomData.Length<200)ù(d);}if(ɶ)ʿ.Add(d);if(d.GetType().ToString().Contains("Weapon")&&!(d is
+IMyShipDrill))return;if(d is IMyRefinery){if((useDockedRefineries||d.IsSameConstructAs(Me))&&!ɽ&&!ɺ&&d.IsWorking){(d as IMyRefinery)
+.UseConveyorSystem=true;ʺ.Add(d as IMyRefinery);if(d.BlockDefinition.SubtypeId=="Blast Furnace"){ʷ.Add(d as IMyRefinery);
+}else{ʸ.Add(d as IMyRefinery);}}if(!ɻ&&d.GetInventory(1).ItemCount>0)ʹ.Add(d as IMyRefinery);}else if(d is IMyAssembler){
+if((useDockedAssemblers||d.IsSameConstructAs(Me))&&!ɺ&&!ɸ&&d.IsWorking){ʾ.Add(d as IMyAssembler);if(d.BlockDefinition.
+SubtypeId.Contains("Survival"))ʲ.Add(d as IMyAssembler);}if(!ɻ&&!ɸ&&d.GetInventory(1).ItemCount>0)ʶ.Add(d as IMyAssembler);if(ɸ)ʴ
+.Add(d as IMyAssembler);}else if(d is IMyGasGenerator){if(!ɽ&&!ɺ&&d.IsFunctional){if(fillOfflineGenerators&&!(d as
+IMyGasGenerator).Enabled){ʱ.Add(d as IMyGasGenerator);}else if((d as IMyGasGenerator).Enabled){ʱ.Add(d as IMyGasGenerator);}}}else if(d
+is IMyGasTank){if(!ɽ&&!ɺ&&!ɻ&&d.IsWorking&&d.IsSameConstructAs(Me)){ʰ.Add(d as IMyGasTank);}}else if(d is IMyReactor){if(!
+ɽ&&!ɺ&&d.IsFunctional){if(fillOfflineReactors&&!(d as IMyReactor).Enabled){ʯ.Add(d as IMyReactor);}else if((d as
+IMyReactor).Enabled){ʯ.Add(d as IMyReactor);}}}else if(d is IMyCargoContainer){if(d.IsSameConstructAs(Me)&&!ɶ&&!ɻ&&!ɽ)ʼ.Add(d);}if
+(d.InventoryCount==1&&!ɽ&&!ɻ&&!(d is IMyReactor)){if(d.GetInventory(0).ItemCount>0)ʬ.Add(d);if(!d.BlockDefinition.
+TypeIdString.Contains("Oxygen")&&!(d is IMyConveyorSorter)){if(d.IsSameConstructAs(Me)){ʵ.Insert(0,d);}else{if(
+useConnectedGridsTemporarily)ʵ.Add(d);}}}}void ɞ(){if(!ʅ){ɼ();if(connectionCheck)ɿ();try{for(int S=0;S<ʌ.Count;S++){if(!ʌ[S].CustomName.Contains(
+specialContainerKeyword))ʌ[S].CustomData="";}}catch{}ʿ.Clear();ʝ.Clear();ʑ.Clear();ʐ.Clear();ʏ.Clear();ʎ.Clear();ʍ.Clear();ʌ.Clear();ʼ.Clear();
+ʽ.Clear();ʩ.Clear();ʬ.Clear();ʵ.Clear();ʺ.Clear();ʸ.Clear();ʷ.Clear();ʹ.Clear();ʾ.Clear();ʲ.Clear();ʶ.Clear();ʴ.Clear();ʱ
+.Clear();ʰ.Clear();ʯ.Clear();ʈ=null;ʄ=0;GridTerminalSystem.GetBlocksOfType<IMyTerminalBlock>(ʪ,Ÿ=>Ÿ.HasInventory&&Ÿ.
+OwnerId!=0);}Runtime.UpdateFrequency=UpdateFrequency.Update1;for(int S=ʄ;S<ʪ.Count;S++){if(ʪ[S].CubeGrid.CustomName.Contains(
+noSortingKeyword))ʨ.Add(ʪ[S].CubeGrid);if(ʪ[S].CubeGrid.CustomName.Contains(noIIMKeyword))ʓ.Add(ʪ[S].CubeGrid);try{ɾ(ʪ[S]);}catch(
+NullReferenceException){Ƽ("Error while indexing inventory blocks:\n"+ʪ[S].Name+"\nis no longer available..");}ʄ++;if(S%200==0){ʅ=true;return;}
+}if(ʃ==0)ɓ(ʝ);if(ʃ==1)ɓ(ʑ);if(ʃ==2)ɓ(ʐ);if(ʃ==3)ɓ(ʏ);if(ʃ==4)ɓ(ʎ);if(ʃ==5)ɓ(ʌ);if(ʃ==6)ɓ(ʍ);if(ʃ==7)ʼ.Sort((ɑ,Ÿ)=>Ÿ.
+GetInventory().MaxVolume.ToIntSafe().CompareTo(ɑ.GetInventory().MaxVolume.ToIntSafe()));ʃ++;if(ʃ>7){ʃ=0;}else{ʅ=true;return;}if(
+disableBasicAutocrafting&&ʾ.Count!=ʲ.Count)ʾ.RemoveAll(ŉ=>ŉ.BlockDefinition.SubtypeId.Contains("Survival"));if(fillBottles){ʬ.Sort((ɑ,Ÿ)=>Ÿ.
+BlockDefinition.TypeIdString.Contains("Oxygen").CompareTo(ɑ.BlockDefinition.TypeIdString.Contains("Oxygen")));}ʳ.Clear();bool ɕ;foreach
+(var ǂ in ʾ){if(ʳ.Count==0){ʳ.Add(ǂ);continue;}ɕ=false;foreach(var ɔ in ʳ){if(ɔ.BlockDefinition.ToString()==ǂ.
+BlockDefinition.ToString()){ɕ=true;}}if(!ɕ){ʳ.Add(ǂ);}}ʅ=false;Runtime.UpdateFrequency=UpdateFrequency.Update10;}void ɓ(List<
+IMyTerminalBlock>ɒ){if(ɒ.Count>=2&&ɒ.Count<=500)ɒ.Sort((ɑ,Ÿ)=>í(ɑ).CompareTo(í(Ÿ)));if(!Ǥ())ʃ++;}void ɖ(IMyTerminalBlock d,string ɗ,bool
+ɧ=true){if(ɧ){if(d.CustomName.Contains(ɗ))return;d.CustomName+=" "+ɗ;}else{if(!d.CustomName.Contains(ɗ))return;d.
+CustomName=d.CustomName.Replace(" "+ɗ,"").Replace(ɗ,"").TrimEnd(' ');}}void ɥ(){for(int S=0;S<ʩ.Count;S++){ɖ(ʩ[S],"[No Conveyor]",
+false);}}void ɤ(){bool ɣ=false;string ɢ=é("oreContainer");string ɡ=é("ingotContainer");string ɠ=é("componentContainer");
+string ɦ=é("toolContainer");string ɟ=é("ammoContainer");string ɝ=é("bottleContainer");string ɜ=é("specialContainer");if(
+oreContainerKeyword!=ɢ){ɣ=true;}else if(ingotContainerKeyword!=ɡ){ɣ=true;}else if(componentContainerKeyword!=ɠ){ɣ=true;}else if(
+toolContainerKeyword!=ɦ){ɣ=true;}else if(ammoContainerKeyword!=ɟ){ɣ=true;}else if(bottleContainerKeyword!=ɝ){ɣ=true;}else if(
+specialContainerKeyword!=ɜ){ɣ=true;}if(ɣ){for(int S=0;S<ʩ.Count;S++){if(ʩ[S].CustomName.Contains(ɢ)){ʩ[S].CustomName=ʩ[S].CustomName.Replace(ɢ,
+oreContainerKeyword);}if(ʩ[S].CustomName.Contains(ɡ)){ʩ[S].CustomName=ʩ[S].CustomName.Replace(ɡ,ingotContainerKeyword);}if(ʩ[S].CustomName.
+Contains(ɠ)){ʩ[S].CustomName=ʩ[S].CustomName.Replace(ɠ,componentContainerKeyword);}if(ʩ[S].CustomName.Contains(ɦ)){ʩ[S].
+CustomName=ʩ[S].CustomName.Replace(ɦ,toolContainerKeyword);}if(ʩ[S].CustomName.Contains(ɟ)){ʩ[S].CustomName=ʩ[S].CustomName.
+Replace(ɟ,ammoContainerKeyword);}if(ʩ[S].CustomName.Contains(ɝ)){ʩ[S].CustomName=ʩ[S].CustomName.Replace(ɝ,
+bottleContainerKeyword);}if(ʩ[S].CustomName.Contains(ɜ)){ʩ[S].CustomName=ʩ[S].CustomName.Replace(ɜ,specialContainerKeyword);}}ç("oreContainer"
+,oreContainerKeyword);ç("ingotContainer",ingotContainerKeyword);ç("componentContainer",componentContainerKeyword);ç(
+"toolContainer",toolContainerKeyword);ç("ammoContainer",ammoContainerKeyword);ç("bottleContainer",bottleContainerKeyword);ç(
+"specialContainer",specialContainerKeyword);}}void ɛ(){string ɚ="";foreach(var ə in ʋ){if(assignOres&&ə==ɂ){ɚ=ɂ;}else if(assignIngots&&ə==
+Ɂ){ɚ=Ɂ;}else if(assignComponents&&ə==ɀ){ɚ=ɀ;}else if(assignTools&&(ə==Ȫ||ə==Ȗ||ə==ȟ||ə==Ȕ)){ɚ=Ȫ;}else if(assignAmmo&&ə==ȿ
+){ɚ=ȿ;}else if(assignBottles&&(ə==Ⱦ||ə==Ƚ)){ɚ=Ⱦ;}if(ɚ!="")break;}for(int S=0;S<ʼ.Count;S++){bool Ȼ=false;bool ɘ=false;
+string ˀ=ʼ[S].CustomName;string ϕ="";string ϓ=" and ";bool ϒ=false;if(assignOres&&(ʝ.Count==0||ɚ==ɂ)){if(oresIngotsInOne){ɘ=
+true;}else{ʼ[S].CustomName+=" "+oreContainerKeyword;ʝ.Add(ʼ[S]);ϕ="Ores";}}else if(assignIngots&&(ʑ.Count==0||ɚ==Ɂ)){if(
+oresIngotsInOne){ɘ=true;}else{ʼ[S].CustomName+=" "+ingotContainerKeyword;ʑ.Add(ʼ[S]);ϕ="Ingots";}}else if(assignComponents&&(ʐ.Count==0
+||ɚ==ɀ)){ʼ[S].CustomName+=" "+componentContainerKeyword;ʐ.Add(ʼ[S]);ϕ="Components";}else if(assignTools&&(ʏ.Count==0||ɚ==Ȫ
+)){if(toolsAmmoBottlesInOne){Ȼ=true;}else{ʼ[S].CustomName+=" "+toolContainerKeyword;ʏ.Add(ʼ[S]);ϕ="Tools";}}else if(
+assignAmmo&&(ʎ.Count==0||ɚ==ȿ)){if(toolsAmmoBottlesInOne){Ȼ=true;}else{ʼ[S].CustomName+=" "+ammoContainerKeyword;ʎ.Add(ʼ[S]);ϕ=
+"Ammo";}}else if(assignBottles&&(ʍ.Count==0||ɚ==Ⱦ)){if(toolsAmmoBottlesInOne){Ȼ=true;}else{ʼ[S].CustomName+=" "+
+bottleContainerKeyword;ʍ.Add(ʼ[S]);ϕ="Bottles";}}if(ɘ){if(assignOres){ʼ[S].CustomName+=" "+oreContainerKeyword;ʝ.Add(ʼ[S]);ϕ="Ores";ϒ=true;}if
+(assignIngots){ʼ[S].CustomName+=" "+ingotContainerKeyword;ʑ.Add(ʼ[S]);ϕ+=(ϒ?ϓ:"")+"Ingots";}}if(Ȼ){if(assignTools){ʼ[S].
+CustomName+=" "+toolContainerKeyword;ʏ.Add(ʼ[S]);ϕ="Tools";ϒ=true;}if(assignAmmo){ʼ[S].CustomName+=" "+ammoContainerKeyword;ʎ.Add(
+ʼ[S]);ϕ+=(ϒ?ϓ:"")+"Ammo";ϒ=true;}if(assignBottles){ʼ[S].CustomName+=" "+bottleContainerKeyword;ʍ.Add(ʼ[S]);ϕ+=(ϒ?ϓ:"")+
+"Bottles";}}if(ϕ!=""){ɚ="";Ǎ("Assigned '"+ˀ+"' as a new container for type '"+ϕ+"'.");}}ʋ.Clear();}void ϑ(){if(unassignOres)ϐ(ʝ,
+oreContainerKeyword);if(unassignIngots)ϐ(ʑ,ingotContainerKeyword);if(unassignComponents)ϐ(ʐ,componentContainerKeyword);if(unassignTools)ϐ(ʏ
+,toolContainerKeyword);if(unassignAmmo)ϐ(ʎ,ammoContainerKeyword);if(unassignBottles)ϐ(ʍ,bottleContainerKeyword);}void ϐ(
+List<IMyTerminalBlock>ď,string Ϗ){IMyTerminalBlock ώ=null;if(ȥ.TryGetValue(Ϗ,out ώ)){ȥ.Remove(Ϗ);if(ώ==null)return;if(ώ.
+GetInventory(0).ItemCount==0){string ϔ=System.Text.RegularExpressions.Regex.Replace(ώ.CustomName,@"("+Ϗ+@")","");ϔ=System.Text.
+RegularExpressions.Regex.Replace(ϔ,@"\(\d+\.?\d*\%\)","");ϔ=ϔ.Replace("  "," ");ώ.CustomName=ϔ.TrimEnd(' ');ʿ.Remove(ώ);Ǎ("Unassigned '"+ϔ
++"' from being a container for type '"+Ϗ+"'.");}return;}if(ď.Count>1){int ύ=0;foreach(var W in ď){if(W.CustomName.
+Contains("[P"))continue;if(W.GetInventory(0).ItemCount==0){ώ=W;ύ++;}}if(ύ>1){ȥ[Ϗ]=ώ;}}}void ό(){string Î,ϋ;List<string>ϊ=new
+List<string>();for(int S=0;S<ʩ.Count;S++){Î=ʩ[S].CustomName;ϋ=Î.ToLower();ϊ.Clear();if(ϋ.Contains(oreContainerKeyword.
+ToLower())&&!Î.Contains(oreContainerKeyword))ϊ.Add(oreContainerKeyword);if(ϋ.Contains(ingotContainerKeyword.ToLower())&&!Î.
+Contains(ingotContainerKeyword))ϊ.Add(ingotContainerKeyword);if(ϋ.Contains(componentContainerKeyword.ToLower())&&!Î.Contains(
+componentContainerKeyword))ϊ.Add(componentContainerKeyword);if(ϋ.Contains(toolContainerKeyword.ToLower())&&!Î.Contains(toolContainerKeyword))ϊ.
+Add(toolContainerKeyword);if(ϋ.Contains(ammoContainerKeyword.ToLower())&&!Î.Contains(ammoContainerKeyword))ϊ.Add(
+ammoContainerKeyword);if(ϋ.Contains(bottleContainerKeyword.ToLower())&&!Î.Contains(bottleContainerKeyword))ϊ.Add(bottleContainerKeyword);
+foreach(var ð in lockedContainerKeywords){if(ϋ.Contains(ð.ToLower())&&!Î.Contains(ð)){ϊ.Add(ð);break;}}foreach(var ð in
+hiddenContainerKeywords){if(ϋ.Contains(ð.ToLower())&&!Î.Contains(ð)){ϊ.Add(ð);break;}}foreach(var ð in manualMachineKeywords){if(ϋ.Contains(ð.
+ToLower())&&!Î.Contains(ð)){ϊ.Add(ð);break;}}if(ϋ.Contains(specialContainerKeyword.ToLower())&&!Î.Contains(
+specialContainerKeyword))ϊ.Add(specialContainerKeyword);if(ϋ.Contains(noSortingKeyword.ToLower())&&!Î.Contains(noSortingKeyword))ϊ.Add(
+noSortingKeyword);if(ϋ.Contains(noIIMKeyword.ToLower())&&!Î.Contains(noIIMKeyword))ϊ.Add(noIIMKeyword);if(ϋ.Contains(autocraftingKeyword
+.ToLower())&&!Î.Contains(autocraftingKeyword))ϊ.Add(autocraftingKeyword);if(ϋ.Contains(assembleKeyword.ToLower())&&!Î.
+Contains(assembleKeyword))ϊ.Add(assembleKeyword);if(ϋ.Contains(disassembleKeyword.ToLower())&&!Î.Contains(disassembleKeyword))ϊ.
+Add(disassembleKeyword);if(ϋ.Contains(learnKeyword.ToLower())&&!Î.Contains(learnKeyword))ϊ.Add(learnKeyword);if(ϋ.Contains(
+learnManyKeyword.ToLower())&&!Î.Contains(learnManyKeyword))ϊ.Add(learnManyKeyword);if(ϋ.Contains("[p")&&!Î.Contains("[P"))ϊ.Add("[P");if
+(ϋ.Contains("[pmax]")&&!Î.Contains("[PMax]"))ϊ.Add("[PMax]");if(ϋ.Contains("[pmin]")&&!Î.Contains("[PMin]"))ϊ.Add(
+"[PMin]");foreach(var Ð in ϊ){ʩ[S].CustomName=ʩ[S].CustomName.ƍ(Ð,Ð);Ǎ("Corrected name\nof: '"+Î+"'\nto: '"+ʩ[S].CustomName+"'")
+;}}var ź=new List<IMyTerminalBlock>();GridTerminalSystem.GetBlocksOfType<IMyTextSurfaceProvider>(ź,Ÿ=>Ÿ.IsSameConstructAs
+(Me));for(int S=0;S<ź.Count;S++){Î=ź[S].CustomName;ϋ=Î.ToLower();ϊ.Clear();if(ϋ.Contains(mainLCDKeyword.ToLower())&&!Î.
+Contains(mainLCDKeyword))ϊ.Add(mainLCDKeyword);if(ϋ.Contains(warningsLCDKeyword.ToLower())&&!Î.Contains(warningsLCDKeyword))ϊ.
+Add(warningsLCDKeyword);if(ϋ.Contains(actionsLCDKeyword.ToLower())&&!Î.Contains(actionsLCDKeyword))ϊ.Add(actionsLCDKeyword)
+;if(ϋ.Contains(performanceLCDKeyword.ToLower())&&!Î.Contains(performanceLCDKeyword))ϊ.Add(performanceLCDKeyword);if(ϋ.
+Contains(inventoryLCDKeyword.ToLower())&&!Î.Contains(inventoryLCDKeyword))ϊ.Add(inventoryLCDKeyword);foreach(var Ð in ϊ){ź[S].
+CustomName=ź[S].CustomName.ƍ(Ð,Ð);Ǎ("Corrected name\nof: '"+Î+"'\nto: '"+ź[S].CustomName+"'");}}}bool Ϛ(){ț=Ț[6]+" stage "+(ʒ+1)+
+"/10";if(ʒ==0)ϙ(ɂ,ʝ,oreContainerKeyword);if(ʒ==1)ϙ(Ɂ,ʑ,ingotContainerKeyword);if(ʒ==2)ϙ(ɀ,ʐ,componentContainerKeyword);if(ʒ==
+3)ϙ(Ȫ,ʏ,toolContainerKeyword);if(ʒ==4)ϙ(ȿ,ʎ,ammoContainerKeyword);if(ʒ==5)ϙ(Ⱦ,ʍ,bottleContainerKeyword);if(ʒ==6)ϙ(Ƚ,ʍ,
+bottleContainerKeyword);if(ʒ==7)ϙ(Ȗ,ʏ,toolContainerKeyword);if(ʒ==8)ϙ(ȟ,ʏ,toolContainerKeyword);if(ʒ==9)ϙ(Ȕ,ʏ,toolContainerKeyword);ʒ++;if(ʒ>9
+){ʒ=0;return true;}else{return false;}}void ϙ(string κ,List<IMyTerminalBlock>Ϙ,string ϛ){if(Ϙ.Count==0){Ƽ(
+"There are no containers for type '"+ϛ+"'!\nBuild new ones or add the tag to existing ones!");ʋ.Add(κ);return;}IMyTerminalBlock N=null;int ϗ=int.MaxValue;
+for(int S=0;S<Ϙ.Count;S++){if(κ==Ⱦ&&Ϙ[S].BlockDefinition.TypeIdString.Contains("OxygenTank")&&Ϙ[S].BlockDefinition.
+SubtypeId.Contains("Hydrogen")){continue;}else if(κ==Ƚ&&Ϙ[S].BlockDefinition.TypeIdString.Contains("OxygenTank")&&!Ϙ[S].
+BlockDefinition.SubtypeId.Contains("Hydrogen")){continue;}var Ø=Ϙ[S].GetInventory(0);if(Ø.ư(inventoryFullBuffer)){N=Ϙ[S];ϗ=í(Ϙ[S]);
+break;}}if(N==null){Ƽ("All containers for type '"+ϛ+"' are full!\nYou should build or tag new cargo containers!");ʋ.Add(κ);
+return;}IMyTerminalBlock σ=null;if(fillBottles&&(κ==Ⱦ||κ==Ƚ)){σ=ϖ(κ);}for(int S=0;S<ʬ.Count;S++){if(ʬ[S]==N||(ʬ[S].CustomName.
+Contains(ϛ)&&í(ʬ[S])<=ϗ)||(κ=="Ore"&&ʬ[S].GetType().ToString().Contains("MyGasGenerator"))){continue;}if(ʬ[S].CustomName.
+Contains(ϛ)&&balanceTypeContainers&&!ʬ[S].BlockDefinition.TypeIdString.Contains("OxygenGenerator")&&!ʬ[S].BlockDefinition.
+TypeIdString.Contains("OxygenTank"))continue;if(σ!=null){if(ʬ[S]!=σ){R(κ,ʬ[S],0,σ,0);continue;}}R(κ,ʬ[S],0,N,0);}for(int S=0;S<ʹ.
+Count;S++){if(ʹ[S]==N||(ʹ[S].CustomName.Contains(ϛ)&&í(ʹ[S])<=ϗ)){continue;}R(κ,ʹ[S],1,N,0);}for(int S=0;S<ʶ.Count;S++){if((ʶ
+[S].Mode==MyAssemblerMode.Disassembly&&ʶ[S].IsProducing)||ʶ[S]==N||(ʶ[S].CustomName.Contains(ϛ)&&í(ʶ[S])<=ϗ)){continue;}
+if(σ!=null){R(κ,ʶ[S],1,σ,0);continue;}R(κ,ʶ[S],1,N,0);}}IMyTerminalBlock ϖ(string κ){IMyTerminalBlock σ;if(ʇ!=null&&κ==Ⱦ){
+σ=ʇ;ʇ=null;return σ;}if(ʆ!=null&&κ==Ƚ){σ=ʆ;ʆ=null;return σ;}List<IMyGasTank>υ=new List<IMyGasTank>(ʰ);if(κ==Ⱦ)υ.RemoveAll
+(ρ=>ρ.BlockDefinition.SubtypeId.Contains("Hydrogen"));if(κ==Ƚ)υ.RemoveAll(ρ=>!ρ.BlockDefinition.SubtypeId.Contains(
+"Hydrogen"));foreach(var π in υ){if(π.FilledRatio>0){var ο=π.GetInventory();if((float)(ο.MaxVolume-ο.CurrentVolume)<0.120)continue
+;π.AutoRefillBottles=true;λ(π,κ);return π;}}List<IMyGasGenerator>ξ=ʱ.Where(ν=>ν.IsSameConstructAs(Me)&&ν.Enabled==true).
+ToList();MyDefinitionId Ġ=MyItemType.MakeOre("Ice");foreach(var μ in ξ){if(f(Ġ,μ)>100){μ.AutoRefill=true;λ(μ,κ);return μ;}}
+return null;}void λ(IMyTerminalBlock W,string κ){if(κ==Ⱦ){ʇ=W;}else{ʆ=W;}}bool ι(IMyTerminalBlock d){if(d.GetOwnerFactionTag()
+!=Me.GetOwnerFactionTag()){if(showOwnerWarnings)Ƽ("'"+d.CustomName+
+"'\nhas a different owner/faction!\nIt won't be managed by the script!");return false;}return true;}void θ(){char η='0';char ς='0';char[]ζ={'A','N','T','X'};char[]τ={'a','d'};if(
+sortingPattern.Length==2){η=sortingPattern[0];ς=sortingPattern[1];}ʫ=new List<IMyTerminalBlock>(ʬ);ʫ.AddRange(ʌ);if(
+enableInternalSorting){if(η.ToString().IndexOfAny(ζ)<0||ς.ToString().IndexOfAny(τ)<0){Ƽ("You provided the invalid sorting pattern '"+
+sortingPattern+"'!\nCan't sort the inventories!");return;}}else{ʫ=ʫ.FindAll(S=>S.CustomName.ToLower().Contains("(sort:"));}for(var ƭ=ʂ
+;ƭ<ʫ.Count;ƭ++){if(Ǥ())return;if(ʂ>=ʫ.Count-1){ʂ=0;}else{ʂ++;}var Ø=ʫ[ƭ].GetInventory(0);var H=new List<MyInventoryItem>(
+);Ø.GetItems(H);if(H.Count>200)continue;char ω=η;char ψ=ς;string χ=System.Text.RegularExpressions.Regex.Match(ʫ[ƭ].
+CustomName,@"(\(sort:)(.{2})",System.Text.RegularExpressions.RegexOptions.IgnoreCase).Groups[2].Value;if(χ.Length==2){η=χ[0];ς=χ[1
+];if(η.ToString().IndexOfAny(ζ)<0||ς.ToString().IndexOfAny(τ)<0){Ƽ("You provided an invalid sorting pattern in\n'"+ʫ[ƭ].
+CustomName+"'!\nUsing global pattern!");η=ω;ς=ψ;}}var φ=new List<MyInventoryItem>();Ø.GetItems(φ);if(η=='A'){if(ς=='d'){φ.Sort((ɑ,
+Ÿ)=>Ÿ.Amount.ToIntSafe().CompareTo(ɑ.Amount.ToIntSafe()));}else{φ.Sort((ɑ,Ÿ)=>ɑ.Amount.ToIntSafe().CompareTo(Ÿ.Amount.
+ToIntSafe()));}}else if(η=='N'){if(ς=='d'){φ.Sort((ɑ,Ÿ)=>Ÿ.Type.SubtypeId.ToString().CompareTo(ɑ.Type.SubtypeId.ToString()));}
+else{φ.Sort((ɑ,Ÿ)=>ɑ.Type.SubtypeId.ToString().CompareTo(Ÿ.Type.SubtypeId.ToString()));}}else if(η=='T'){if(ς=='d'){φ.Sort((
+ɑ,Ÿ)=>Ÿ.Type.ToString().CompareTo(ɑ.Type.ToString()));}else{φ.Sort((ɑ,Ÿ)=>ɑ.Type.ToString().CompareTo(Ÿ.Type.ToString()))
+;}}else if(η=='X'){if(ς=='d'){φ.Sort((ɑ,Ÿ)=>(Ÿ.Type.TypeId.ToString()+Ÿ.Amount.ToIntSafe().ToString(@"000000000")).
+CompareTo((ɑ.Type.TypeId.ToString()+ɑ.Amount.ToIntSafe().ToString(@"000000000"))));}else{φ.Sort((ɑ,Ÿ)=>(ɑ.Type.TypeId.ToString()+
+ɑ.Amount.ToIntSafe().ToString(@"000000000")).CompareTo((Ÿ.Type.TypeId.ToString()+Ÿ.Amount.ToIntSafe().ToString(
+@"000000000"))));}}if(φ.SequenceEqual(H,new Ŷ()))continue;foreach(var Ð in φ){string ϯ=Ð.ToString();for(int S=0;S<H.Count;S++){if(H[
+S].ToString()==ϯ){Ø.TransferItemTo(Ø,S,H.Count,false);H.Clear();Ø.GetItems(H);break;}}}η=ω;ς=ψ;}}void Ϯ(){for(int ƭ=ʔ;ƭ<ʌ
+.Count;ƭ++){if(Ǥ())return;ʔ++;ù(ʌ[ƭ]);int q=0;if(ʌ[ƭ].BlockDefinition.SubtypeId.Contains("Assembler")){IMyAssembler ǂ=ʌ[ƭ
+]as IMyAssembler;if(ǂ.Mode==MyAssemblerMode.Disassembly)q=1;}List<string>Ϭ=new List<string>();double ϫ,Ϫ,ˇ,ϩ;
+MyDefinitionId F;string ϭ="",A="";foreach(var Ð in Ȧ){if(!MyDefinitionId.TryParse(Ƀ+Ð.Key,out F))continue;Ϫ=f(F,ʌ[ƭ],q);ϭ=Ð.Value.
+ToLower();double.TryParse(System.Text.RegularExpressions.Regex.Match(ϭ,@"\d+").Value,out ϫ);ˇ=0;ϩ=0;if(ϭ.Contains("all")){A=
+"all";ϫ=int.MaxValue;}else if(ϭ.Contains("m")){A="m";}else if(ϭ.Contains("l")||ϭ.Contains("-")){A="l";}ˇ=ϫ-Ϫ;if(ˇ>=1&&A!="l")
+{var Ø=ʌ[ƭ].GetInventory(q);if(!Ø.ư(inventoryFullBuffer))break;IMyTerminalBlock P=null;if(allowSpecialSteal){P=Z(F,true,ʌ
+[ƭ]);}else{P=Z(F);}if(P!=null){ϩ=R(F.ToString(),P,0,ʌ[ƭ],q,ˇ,true);}if(ˇ>ϩ&&A!="all"){Ϭ.Add(ˇ-ϩ+" "+F.SubtypeName);}}else
+if(ˇ<0&&A!="m"){IMyTerminalBlock N=V(ʌ[ƭ],ʼ);if(N!=null)R(F.ToString(),ʌ[ƭ],q,N,0,Math.Abs(ˇ),true);}}if(Ϭ.Count>0){Ƽ(ʌ[ƭ]
+.CustomName+"\nis missing the following items to match its quota:\n"+String.Join(", ",Ϭ));}}ʔ=0;}void ϴ(List<
+IMyTerminalBlock>ď){foreach(var W in ď){string ϳ=W.CustomName;string ϔ;var ϵ=System.Text.RegularExpressions.Regex.Match(ϳ,
+@"\(\d+\.?\d*\%\)").Value;if(ϵ!=""){ϔ=ϳ.Replace(ϵ,"").TrimEnd(' ');}else{ϔ=ϳ;}var Ø=W.GetInventory(0);string ǳ=((float)Ø.CurrentVolume).ƙ(
+(float)Ø.MaxVolume);if(showFillLevel){ϔ+=" ("+ǳ+")";ϔ=ϔ.Replace("  "," ");}if(ϔ!=ϳ)W.CustomName=ϔ;}}StringBuilder ϲ(){if(
+ʮ.Count>1){string ϱ=@"("+autocraftingKeyword+@" *)(\d*)";ʮ.Sort((ɑ,Ÿ)=>System.Text.RegularExpressions.Regex.Match(ɑ.
+CustomName,ϱ).Groups[2].Value.CompareTo(System.Text.RegularExpressions.Regex.Match(Ÿ.CustomName,ϱ).Groups[2].Value));}
+StringBuilder Ő=new StringBuilder();if(!ʮ[0].GetText().Contains(ɏ)){ʮ[0].Font=defaultFont;ʮ[0].FontSize=defaultFontSize;ʮ[0].
+TextPadding=defaultPadding;}foreach(var È in ʮ){Ő.Append(È.GetText()+"\n");È.WritePublicTitle(
+"Craft item manually once to show up here");È.Font=ʮ[0].Font;È.FontSize=ʮ[0].FontSize;È.TextPadding=ʮ[0].TextPadding;È.Alignment=TextAlignment.LEFT;È.ContentType=
+ContentType.TEXT_AND_IMAGE;}var ϰ=new List<string>(Ő.ToString().Split('\n'));var Ά=new List<string>();var Ϩ=new HashSet<string>();
+string Ϝ;foreach(var Ê in ϰ){if(Ê.IndexOfAny(Ɍ)<=0)continue;Ϝ=Ê.Remove(Ê.IndexOf(" "));if(!Ϩ.Contains(Ϝ)){Ά.Add(Ê);Ϩ.Add(Ϝ);}}
+List<string>Ü=ʮ[0].CustomData.Split('\n').ToList();foreach(var C in ʭ){bool ϡ=false;if(Ϩ.Contains(C)){continue;}foreach(var
+Ê in Ü){if(!Ê.StartsWith("-"))continue;string Ϡ="";try{if(Ê.Contains("=")){Ϡ=Ê.Substring(1,Ê.IndexOf("=")-1);}else{Ϡ=Ê.
+Substring(1);}}catch{continue;}if(Ϡ==C){ϡ=true;break;}}if(!ϡ){MyDefinitionId F=Ƕ(C);bool ͼ;MyDefinitionId á=Ǹ(F,out ͼ);if(!ͼ&&!
+showUnlearnedItems)continue;double Ȅ=Math.Ceiling(f(F));Ά.Add(C+" "+Ȅ+" = "+Ȅ+defaultModifier);}}foreach(var Ê in Ü){if(!Ê.StartsWith("-")
+)continue;if(Ê.Contains("=")){Ά.Add(Ê);}}StringBuilder Ƨ=new StringBuilder();try{IOrderedEnumerable<string>ϟ;ϟ=Ά.OrderBy(
+ɑ=>ɑ);bool Ϟ;string ϝ,C,Ϣ;foreach(var Ê in ϟ){Ϟ=false;if(Ê.StartsWith("-")){C=Ê.Remove(Ê.IndexOf("=")).TrimStart('-');ϝ=
+"-";}else{C=Ê.Remove(Ê.IndexOf(" "));ϝ="";}Ϣ=Ê.Replace(ϝ+C,"");foreach(var Ð in ʭ){if(Ð==C){Ϟ=true;break;}}if(Ϟ)Ƨ.Append(ϝ+
+C+Ϣ+"\n");}}catch{}return Ƨ;}void ϧ(StringBuilder Ő){if(Ő.Length==0){Ő.Append("Autocrafting error!\n\nNo items for crafting available!\n\nIf you hid all items, check the custom data of the first autocrafting panel and reenable some of them.\n\nOtherwise, store or build new items manually!"
+);Ő=ʮ[0].Ū(Ő,2,false);ʮ[0].WriteText(Ő);return;}var ņ=Ő.ToString().TrimEnd('\n').Split('\n');int Ņ=ņ.Length;int ń=0;float
+Ϧ=0;foreach(var È in ʮ){float Ɖ=È.Ś();int Ń=È.Ş();int ł=0;List<string>Ƨ=new List<string>();if(È==ʮ[0]||
+headerOnEveryScreen){string ϥ=ɏ;if(headerOnEveryScreen&&ʮ.Count>1){ϥ+=" "+(ʮ.IndexOf(È)+1)+"/"+ʮ.Count;try{ϥ+=" ["+ņ[ń][0]+"-#]";}catch{ϥ+=
+" [Empty]";}}Ƨ.Add(ϥ);Ƨ.Add(È.Ř('=',È.Ţ(ϥ)).ToString()+"\n");string Ϥ="Component ";string ϣ="Current | Wanted ";Ϧ=È.Ţ("Wanted ");
+string ǟ=È.Ř(' ',Ɖ-È.Ţ(Ϥ)-È.Ţ(ϣ)).ToString();Ƨ.Add(Ϥ+ǟ+ϣ+"\n");ł=5;}while((ń<Ņ&&ł<Ń)||(È==ʮ[ʮ.Count-1]&&ń<Ņ)){var Ê=ņ[ń].Split
+(' ');Ê[0]+=" ";Ê[1]=Ê[1].Replace('$',' ');string ǟ=È.Ř(' ',Ɖ-È.Ţ(Ê[0])-È.Ţ(Ê[1])-Ϧ).ToString();string ε=Ê[0]+ǟ+Ê[1]+Ê[2]
+;Ƨ.Add(ε);ń++;ł++;}if(headerOnEveryScreen&&ʮ.Count>1){Ƨ[0]=Ƨ[0].Replace('#',ņ[ń-1][0]);}È.WriteText(String.Join("\n",Ƨ));
+}if(showAutocraftingModifiers){string Ή="\n\n---\n\nModifiers (append after wanted amount):\n"+"'A' - Assemble only\n"+
+"'D' - Disassemble only\n"+"'P' - Priority (always craft first)\n"+"'H' - Hide (manage in custom data)\n"+"'I' - Ignore (don't manage and hide)\n"
++"'Y#' - Yield modifier. Set # to the itemamount, one craft yields";ʮ[ʮ.Count-1].WriteText(Ή,true);}}void ː(){ʮ.Clear();
+GridTerminalSystem.GetBlocksOfType<IMyTextPanel>(ʮ,È=>È.IsSameConstructAs(Me)&&È.CustomName.Contains(autocraftingKeyword));if(ʮ.Count==0)
+return;if(ʾ.Count==0){Ƽ("No usable assemblers found!\nBuild or enable assemblers to enable autocrafting!");return;}if(!
+enableAutocrafting&&!enableAutodisassembling)return;Π();List<MyDefinitionId>Έ=new List<MyDefinitionId>();var Ά=ϲ().ToString().TrimEnd('\n'
+).Split('\n');StringBuilder Ƨ=new StringBuilder();foreach(var Ê in Ά){string C="";bool ͽ=true;if(Ê.StartsWith("-")){ͽ=
+false;try{C=Ê.Substring(1,Ê.IndexOf("=")-1);}catch{continue;}}else{try{C=Ê.Substring(0,Ê.IndexOf(" "));}catch{continue;}}
+MyDefinitionId F=Ƕ(C);if(F==null)continue;bool ͼ;MyDefinitionId á=Ǹ(F,out ͼ);if(!ͼ&&!showUnlearnedItems)continue;double ͺ=Math.Ceiling
+(f(F));string ͷ=Ê.Substring(Ê.IndexOfAny(Ɍ)+1).ToLower().Replace(" ","");double Ͷ=0;int ʹ=1;double.TryParse(System.Text.
+RegularExpressions.Regex.Match(ͷ,@"\d+").Value,out Ͷ);string ͳ=ͺ.ToString();string Ͳ=Ͷ.ToString();string ͻ="";bool ï=false;if(ͷ.Contains(
+"h")&&ͽ){if(!ʮ[0].CustomData.StartsWith(ɍ))ʮ[0].CustomData=ɍ;ʮ[0].CustomData+="\n-"+C+"="+ͷ.Replace("h","").Replace(" ","")
+.ToUpper();continue;}else if(ͷ.Contains("i")&&ͽ){if(!ʮ[0].CustomData.StartsWith(ɍ))ʮ[0].CustomData=ɍ;ʮ[0].CustomData+=
+"\n-"+C;continue;}if(ͷ.Contains("a")){if(ͺ>Ͷ)Ͷ=ͺ;ͻ+="A";}if(ͷ.Contains("d")){if(ͺ<Ͷ)Ͷ=ͺ;ͻ+="D";}if(ͷ.Contains("p")){ï=true;ͻ
++="P";}if(ͷ.Contains("y")){int.TryParse(System.Text.RegularExpressions.Regex.Match(ͷ,@"y\d+").Value.Replace("y",""),out ʹ)
+;if(ʹ==0)ʹ=1;ͻ+="Y"+ʹ;}ǀ(F,Ͷ);double Α=Math.Abs((Ͷ-ͺ)/ʹ);if(ʹ!=1)Α=Math.Floor(Α);double Θ=ǁ(á);if(ͺ>=Ͷ+Ͷ*assembleMargin&&
+Θ>0&&ƿ(á)>0){Σ(á);ƾ(á,0);Θ=0;Ǎ("Removed '"+F.SubtypeId.ToString()+"' from the assembling queue.");}if(ͺ<=Ͷ-Ͷ*
+disassembleMargin&&Θ>0&&ƿ(á)<0){Σ(á);ƾ(á,0);Θ=0;Ǎ("Removed '"+F.SubtypeId.ToString()+"' from the disassembling queue.");}string ĥ="";if(Θ
+>0||Α>0){if((enableAutodisassembling||ͷ.Contains("d"))&&ͺ>Ͷ+Ͷ*disassembleMargin){ƾ(á,-1);ĥ="$[D:";}else if(
+enableAutocrafting&&ͺ<Ͷ-Ͷ*assembleMargin){ƾ(á,1);ĥ="$[A:";}if(ĥ!=""){if(Θ==0){ĥ+="Wait]";}else{ĥ+=Math.Round(Θ)+"]";}}}else{ƾ(á,0);}if(
+showUnlearnedItems&&!ͼ)ĥ="$[NoBP]";if(ï){Έ.Add(á);}string Ζ="$=$ ";if(ͺ>Ͷ)Ζ="$>$ ";if(ͺ<Ͷ)Ζ="$<$ ";if(ͽ)Ƨ.Append(C+" "+ͳ+ĥ+Ζ+Ͳ+ͻ+"\n");if(
+ĥ.Contains("[D:Wait]")){Ι(á,Α);}else if(ĥ.Contains("[A:Wait]")){Λ(á,Α,ï);Ǎ("Queued "+Α+" '"+F.SubtypeId.ToString()+
+"' in the assemblers.");}}Ρ(Έ);ϧ(Ƨ);}void Ε(){if(ʺ.Count>0)return;MyDefinitionId ˠ=MyItemType.MakeOre("Stone");MyDefinitionId á=MyDefinitionId
+.Parse(ȓ+"Position0010_StoneOreToIngotBasic");double Δ=f(ˠ);if(Δ>0){double Γ=Math.Floor(Δ/100/ʲ.Count);if(Γ<1)return;
+foreach(var Η in ʲ){if(Η.CanUseBlueprint(á)&&Η.IsQueueEmpty){Η.AddQueueItem(á,Γ);Ǎ("Queued "+Γ+" ingot crafts in "+Η.CustomName
++".");}}}}void Β(){if(ʧ==0)ʧ+=ΐ(ʝ,ɂ,true,true);if(ʧ==1)ʧ+=ΐ(ʑ,Ɂ,true,true);if(ʧ==2)ʧ+=ΐ(ʐ,ɀ,true,true);if(ʧ==3)ʧ+=ΐ(ʏ,Ȫ,
+true,true);if(ʧ==4)ʧ+=ΐ(ʎ,ȿ,true,true);if(ʧ==5)ʧ+=ΐ(ʍ,"ContainerObject",true,true);ʧ++;if(ʧ>5)ʧ=0;}int ΐ(List<
+IMyTerminalBlock>ɒ,string Ώ="",bool Ύ=false,bool Ό=false){if(Ύ)ɒ.RemoveAll(ſ=>ſ.InventoryCount==2||ſ.BlockDefinition.TypeIdString.
+Contains("OxygenGenerator")||ſ.BlockDefinition.TypeIdString.Contains("OxygenTank"));if(Ό)ɒ.RemoveAll(S=>!S.CubeGrid.
+IsSameConstructAs(Me.CubeGrid));if(ɒ.Count<2){return 1;}Dictionary<MyItemType,double>Ί=new Dictionary<MyItemType,double>();for(int S=0;S<
+ɒ.Count;S++){var H=new List<MyInventoryItem>();ɒ[S].GetInventory(0).GetItems(H);foreach(var Ð in H){if(!Ð.Type.TypeId.
+ToString().Contains(Ώ))continue;MyItemType F=Ð.Type;if(Ί.ContainsKey(F)){Ί[F]+=(double)Ð.Amount;}else{Ί[F]=(double)Ð.Amount;}}}
+Dictionary<MyItemType,double>ˍ=new Dictionary<MyItemType,double>();foreach(var Ð in Ί){ˍ[Ð.Key]=(int)(Ð.Value/ɒ.Count);}for(int ˌ=
+0;ˌ<ɒ.Count;ˌ++){if(Ǥ())return 0;var ˋ=new List<MyInventoryItem>();ɒ[ˌ].GetInventory(0).GetItems(ˋ);Dictionary<MyItemType
+,double>ˊ=new Dictionary<MyItemType,double>();foreach(var Ð in ˋ){MyItemType F=Ð.Type;if(ˊ.ContainsKey(F)){ˊ[F]+=(double)
+Ð.Amount;}else{ˊ[F]=(double)Ð.Amount;}}double ı=0;foreach(var Ð in Ί){ˊ.TryGetValue(Ð.Key,out ı);double ˉ=ˍ[Ð.Key];if(ı<=
+ˉ+1)continue;for(int ˈ=0;ˈ<ɒ.Count;ˈ++){if(ɒ[ˌ]==ɒ[ˈ])continue;double ĭ=f(Ð.Key,ɒ[ˈ]);if(ĭ>=ˉ-1)continue;double ˇ=ˉ-ĭ;if(
+ˇ>ı-ˉ)ˇ=ı-ˉ;if(ˇ>0){ı-=R(Ð.Key.ToString(),ɒ[ˌ],0,ɒ[ˈ],0,ˇ,true);if(ı.ƚ(ˉ-1,ˉ+1))break;}}}}return Ǥ()?0:1;}void ˆ(){if(ʺ.
+Count==0)return;if(ʟ==0)Ɏ=Φ(ʸ);if(ʟ==1)Ɇ=Φ(ʷ);if(enableScriptRefineryFilling){if(ʟ==2)ˤ(ʸ,Ɏ);if(ʟ==3)ˤ(ʷ,Ɇ);if(ʟ==4)ά(ʸ,Ɏ);if
+(ʟ==5)ά(ʷ,Ɇ);if(ʟ==6&&ʸ.Count>0&&ʷ.Count>0){bool ˎ=false;ˎ=Ω(ʸ,ʷ,Ɏ);if(!ˎ)Ω(ʷ,ʸ,Ɇ);}}else{if(ʟ>1)ʟ=6;}ʟ++;if(ʟ>6)ʟ=0;}
+void ˁ(){if(ʦ==0)ʦ+=ΐ(ʸ.ToList<IMyTerminalBlock>());if(ʦ==1)ʦ+=ΐ(ʷ.ToList<IMyTerminalBlock>());ʦ++;if(ʦ>1)ʦ=0;}void ˏ(List<
+IMyRefinery>ͱ,List<MyItemType>ˢ){foreach(IMyRefinery Þ in ͱ){var Ø=Þ.GetInventory(0);var H=new List<MyInventoryItem>();Ø.GetItems(H
+);if(H.Count<2)continue;bool Ͱ=false;int ˮ=0;string ˬ="";foreach(var ˑ in ˢ){for(int S=0;S<H.Count;S++){if(H[S].Type==ˑ){
+ˮ=S;ˬ=ˑ.SubtypeId;Ͱ=true;break;}}if(Ͱ)break;}if(ˮ!=0){Ø.TransferItemTo(Ø,ˮ,0,true);Ǎ("Sorted the refining queue.\n'"+ˬ+
+"' is now at the front of the queue.");}}}void ˤ(List<IMyRefinery>ˣ,List<MyItemType>ˢ){if(ˣ.Count==0){ʟ++;return;}MyItemType ˡ=new MyItemType();MyItemType ˠ=
+MyItemType.MakeOre("Stone");foreach(var ˑ in ˢ){if(f(ˑ)>100){ˡ=ˑ;break;}}if(!ˡ.ToString().Contains(ɂ))return;for(int S=0;S<ˣ.Count
+;S++){if(Ǥ())return;var Ø=ˣ[S].GetInventory(0);if(!Ø.ư(inventoryFullBuffer)){var H=new List<MyInventoryItem>();Ø.GetItems
+(H);foreach(var Ð in H){if(Ð.Type==ˡ)return;}IMyTerminalBlock N=V(ˣ[S],ʝ);if(N!=null){R("",ˣ[S],0,N,0);}}}if(!Ǥ())ʟ++;}
+void ά(List<IMyRefinery>ˣ,List<MyItemType>ˢ){if(ˣ.Count==0){ʟ++;return;}double Ϋ;foreach(var ˑ in ˢ){if(f(ˑ)==0)continue;
+IMyTerminalBlock Ϊ=Z(ˑ,true);if(Ϊ==null)continue;for(int S=0;S<ˣ.Count;S++){if(Ǥ())return;var Ø=ˣ[S].GetInventory(0);if(!Ø.ư(
+inventoryFullBuffer))continue;Ϋ=R(ˑ.ToString(),Ϊ,0,ˣ[S],0);if(Ϋ==0){Ϊ=Z(ˑ,true);if(Ϊ==null)break;}}}if(!Ǥ())ʟ++;}bool Ω(List<IMyRefinery>Ψ,
+List<IMyRefinery>Χ,List<MyItemType>ˢ){for(int S=0;S<Ψ.Count;S++){if((float)Ψ[S].GetInventory(0).CurrentVolume>0.05f)continue
+;for(int ģ=0;ģ<Χ.Count;ģ++){if((float)Χ[ģ].GetInventory(0).CurrentVolume>0){foreach(var ˑ in ˢ){R(ˑ.ToString(),Χ[ģ],0,Ψ[S
+],0,-0.5);}return true;}}}return false;}List<MyItemType>Φ(List<IMyRefinery>ˣ){if(ˣ.Count==0){ʟ++;return null;}List<string
+>έ=new List<string>(ɇ);έ.Sort((ɑ,Ÿ)=>(f(MyItemType.MakeIngot(ɑ))/ǅ(ɑ)).CompareTo((f(MyItemType.MakeIngot(Ÿ))/ǅ(Ÿ))));έ.
+InsertRange(0,fixedRefiningList);List<MyItemType>δ=new List<MyItemType>();MyItemType F;foreach(var Ð in έ){F=MyItemType.MakeOre(Ð);
+foreach(var Þ in ˣ){if(Þ.GetInventory(0).CanItemsBeAdded(1,F)){δ.Add(F);break;}}}if(!Ǥ())ʟ++;return δ;}void γ(){foreach(var ǂ
+in ʾ){var Ø=ǂ.GetInventory(0);if((float)Ø.CurrentVolume==0)continue;if(ǂ.IsQueueEmpty||ǂ.Mode==MyAssemblerMode.Disassembly
+||!Ø.ư(inventoryFullBuffer)){IMyTerminalBlock N=V(ǂ,ʑ);if(N!=null)R("",ǂ,0,N,0);}}}void β(){foreach(IMyAssembler ǂ in ʾ){
+if(ǂ.Mode==MyAssemblerMode.Disassembly)continue;if(ǂ.CustomData.Contains("skipQueueSorting")){ǂ.CustomData="";continue;}
+var ĥ=new List<MyProductionItem>();ǂ.GetQueue(ĥ);if(ĥ.Count<2)continue;int ˮ=0;string ˬ="";double α=Double.MaxValue;double
+ΰ=Double.MinValue;double ί,ή;for(int S=0;S<ĥ.Count;S++){MyDefinitionId F=Ƿ(ĥ[S].BlueprintId);ή=f(F);ί=(double)ĥ[S].Amount
+;if(ή<100&&ή<α){α=ή;ˮ=S;ˬ=F.SubtypeId.ToString();continue;}if(α==Double.MaxValue&&ί>ΰ){ΰ=ί;ˮ=S;ˬ=F.SubtypeId.ToString();}
+}if(ˮ!=0){ǂ.MoveQueueItemRequest(ĥ[ˮ].ItemId,0);Ǎ("Sorted the assembling queue.\n'"+ˬ+
+"' is now at the front of the queue.");}}}void Ρ(List<MyDefinitionId>Μ){if(Μ.Count==0)return;if(Μ.Count>1)Μ.Sort((ɑ,Ÿ)=>f(Ƿ(ɑ)).CompareTo(f(Ƿ(Ÿ))));foreach(
+var ǂ in ʾ){var ĥ=new List<MyProductionItem>();ǂ.GetQueue(ĥ);if(ĥ.Count<2)continue;foreach(var á in Μ){int ƭ=ĥ.FindIndex(S
+=>S.BlueprintId==á);if(ƭ==-1)continue;if(ƭ==0){ǂ.CustomData="skipQueueSorting";break;}ǂ.MoveQueueItemRequest(ĥ[ƭ].ItemId,0
+);ǂ.CustomData="skipQueueSorting";Ǎ("Sorted the assembler queue by priority.\n'"+Ƿ(á).SubtypeId.ToString()+
+"' is now at the front of the queue.");break;}}}void Λ(MyDefinitionId á,double L,bool ï){List<IMyAssembler>Κ=new List<IMyAssembler>();foreach(IMyAssembler ǂ
+in ʾ){if(ǂ.CustomName.Contains(disassembleKeyword))continue;if(ï==false&&ǂ.Mode==MyAssemblerMode.Disassembly&&!ǂ.
+IsQueueEmpty)continue;if(ǂ.Mode==MyAssemblerMode.Disassembly){ǂ.ClearQueue();ǂ.Mode=MyAssemblerMode.Assembly;}if(ǂ.CanUseBlueprint(á
+)){Κ.Add(ǂ);}}if(Κ.Count==0)Ƽ("There's no assembler available to produce '"+á.SubtypeName+
+"'. Make sure, that you have at least one assembler with no tags or the !assemble-only tag!");Υ(Κ,á,L);}void Ι(MyDefinitionId á,double L){List<IMyAssembler>Κ=new List<IMyAssembler>();foreach(IMyAssembler ǂ in ʾ){
+if(ǂ.CustomName.Contains(assembleKeyword))continue;if(ǂ.Mode==MyAssemblerMode.Assembly&&ǂ.IsProducing)continue;if(ǂ.Mode==
+MyAssemblerMode.Assembly){ǂ.ClearQueue();ǂ.Mode=MyAssemblerMode.Disassembly;}if(ǂ.Mode==MyAssemblerMode.Assembly)continue;if(ǂ.
+CanUseBlueprint(á)){Κ.Add(ǂ);}}if(Κ.Count==0)Ƽ("There's no assembler available to dismantle '"+á.SubtypeName+
+"'. Make sure, that you have at least one assembler with no tags or the !disassemble-only tag!");Υ(Κ,á,L);}void Υ(List<IMyAssembler>Κ,MyDefinitionId á,double L){if(Κ.Count==0)return;double Τ=Math.Ceiling(L/Κ.Count);
+foreach(IMyAssembler ǂ in Κ){if(Τ>L)Τ=Math.Ceiling(L);if(L>0){ǂ.InsertQueueItem(0,á,Τ);L-=Τ;}else{break;}}}void Σ(
+MyDefinitionId á){foreach(IMyAssembler ǂ in ʾ){var ĥ=new List<MyProductionItem>();ǂ.GetQueue(ĥ);for(int S=0;S<ĥ.Count;S++){if(ĥ[S].
+BlueprintId==á)ǂ.RemoveQueueItem(S,ĥ[S].Amount);}}}void Π(){foreach(IMyAssembler ǂ in ʾ){ǂ.UseConveyorSystem=true;ǂ.CooperativeMode
+=false;ǂ.Repeating=false;}}void Ο(){List<IMyAssembler>Ξ=new List<IMyAssembler>(ʾ);Ξ.RemoveAll(ɑ=>ɑ.IsQueueEmpty);if(Ξ.
+Count==0)return;List<IMyAssembler>Ν=new List<IMyAssembler>(ʾ);Ν.RemoveAll(ɑ=>!ɑ.IsQueueEmpty);if(Ν.Count==0)return;double Ȅ,ǡ
+=0,ħ;IMyAssembler Ħ=null;List<MyProductionItem>ĥ=new List<MyProductionItem>();foreach(var Ĥ in Ξ){ĥ.Clear();Ĥ.GetQueue(ĥ)
+;Ȅ=0;foreach(var Ð in ĥ){Ȅ+=(double)Ð.Amount;}if(Ȅ>ǡ){ǡ=Ȅ;Ħ=Ĥ;}}if(Ħ==null)return;ĥ.Clear();Ħ.GetQueue(ĥ);for(int S=0;S<ĥ
+.Count;S++){Ȅ=(double)ĥ[S].Amount;if(Ȅ<10)continue;ħ=Math.Floor(Ȅ/(Ν.Count+1));if(ħ<1)ħ=1;for(int ģ=0;ģ<Ν.Count;ģ++){if(!
+Ν[ģ].CanUseBlueprint(ĥ[0].BlueprintId))continue;if(Ħ.Mode==MyAssemblerMode.Assembly&&Ν[ģ].CustomName.Contains(
+disassembleKeyword))continue;if(Ħ.Mode==MyAssemblerMode.Disassembly&&Ν[ģ].CustomName.Contains(assembleKeyword))continue;Ν[ģ].Mode=Ħ.Mode;
+if(Ν[ģ].Mode!=Ħ.Mode)continue;Ν[ģ].AddQueueItem(ĥ[S].BlueprintId,ħ);Ħ.RemoveQueueItem(S,ħ);Ȅ-=ħ;if(Ȅ<=1)break;}}}void Ĩ(){
+if(ʱ.Count==0)return;double Ģ=spaceForBottles*0.12;MyDefinitionId Ġ=MyItemType.MakeOre("Ice");string ğ=Ġ.ToString();double
+Ğ=0.00037;foreach(IMyGasGenerator ĝ in ʱ){var Ø=ĝ.GetInventory(0);double Ĝ=f(Ġ,ĝ);double ě=Ĝ*Ğ;double ġ=(double)Ø.
+MaxVolume-Ģ-Ğ;if(ě>ġ+Ğ){IMyTerminalBlock N=V(ĝ,ʝ);if(N!=null){double Ă=(ě-ġ)/Ğ;R(ğ,ĝ,0,N,0,Ă);}}else if(ě<ġ-Ğ){IMyTerminalBlock P
+=Z(Ġ,true);if(P!=null){double Ă=(ġ-ě)/Ğ;R(ğ,P,0,ĝ,0,Ă);}}}double ĵ=0;double Ĵ=0;foreach(var ĝ in ʱ){ĵ+=f(Ġ,ĝ);var Ø=ĝ.
+GetInventory(0);Ĵ+=(double)Ø.MaxVolume;}double ĳ=(ĵ*Ğ)/Ĵ;foreach(var Ĳ in ʱ){var J=Ĳ.GetInventory(0);double ı=f(Ġ,Ĳ);double İ=ı*Ğ;
+double į=(double)J.MaxVolume;if(İ>į*(ĳ+0.001)){foreach(var Į in ʱ){if(Ĳ==Į)continue;var I=Į.GetInventory(0);double ĭ=f(Ġ,Į);
+double Ĭ=ĭ*Ğ;double ī=(double)I.MaxVolume;if(Ĭ<ī*(ĳ-0.001)){double Ī=((ī*ĳ)-Ĭ)/Ğ;if((ı-Ī)*Ğ>=į*ĳ&&Ī>5){ı-=R(ğ,Ĳ,0,Į,0,Ī);
+continue;}if((ı-Ī)*Ğ<į*ĳ&&Ī>5){double Ě=(ı*Ğ-į*ĳ)/Ğ;R(ğ,Ĳ,0,Į,0,Ě);break;}}}}}}void Ċ(){if(ʯ.Count==0)return;MyDefinitionId đ=
+MyItemType.MakeIngot("Uranium");string Ĉ=đ.ToString();double ć=0;double Ć=0;foreach(IMyReactor ą in ʯ){ą.UseConveyorSystem=false;
+double Ą=f(đ,ą);double ă=uraniumAmountLargeGrid;if(ą.CubeGrid.GridSize==0.5f)ă=uraniumAmountSmallGrid;Ć+=ă;if(Ą>ă+0.05){
+IMyTerminalBlock N=V(ą,ʑ);if(N!=null){double Ă=Ą-ă;R(Ĉ,ą,0,N,0,Ă);}}else if(Ą<ă-0.05){IMyTerminalBlock P=Z(đ,true);if(P!=null){double Ă=
+ă-Ą;R(Ĉ,P,0,ą,0,Ă);}}ć+=f(đ,ą);}double ā=ć/Ć;foreach(var Ā in ʯ){double ÿ=f(đ,Ā);double þ=ā*uraniumAmountLargeGrid;if(Ā.
+CubeGrid.GridSize==0.5f)þ=ā*uraniumAmountSmallGrid;if(ÿ>þ+0.05){foreach(var ý in ʯ){if(Ā==ý)continue;double ĉ=f(đ,ý);double ü=ā*
+uraniumAmountLargeGrid;if(ý.CubeGrid.GridSize==0.5f)ü=ā*uraniumAmountSmallGrid;if(ĉ<ü-0.05){ÿ=f(đ,Ā);double ċ=ü-ĉ;if(ÿ-ċ>=þ){R(Ĉ,Ā,0,ý,0,ċ);
+continue;}if(ÿ-ċ<þ){ċ=ÿ-þ;R(Ĉ,Ā,0,ý,0,ċ);break;}}}}}}StringBuilder ę(IMyTextSurface È,bool Ę=true,bool ė=true,bool Ė=true,bool ĕ
+=true,bool Ĕ=true){bool ē=false;StringBuilder T=new StringBuilder();if(Ę){T.Append("Isys/Dori Inventory Manager\n");T.Append(
+È.Ř('=',È.Ţ(T))).Append("\n\n");}if(ė&&ŕ!=null){T.Append("Warning!\n"+ŕ+"\n\n");ē=true;}if(Ė){T.Append(Đ(È,ʝ,"Ores"));T.
+Append(Đ(È,ʑ,"Ingots"));T.Append(Đ(È,ʐ,"Components"));T.Append(Đ(È,ʏ,"Tools"));T.Append(Đ(È,ʎ,"Ammo"));T.Append(Đ(È,ʍ,
+"Bottles"));T.Append("=> "+ʿ.Count+" type containers: Balancing "+(balanceTypeContainers?"ON":"OFF")+"\n\n");ē=true;}if(ĕ){T.
+Append("Managed blocks:\n");float Ē=È.Ţ(ʩ.Count.ToString());T.Append(ʩ.Count+" Inventories (total) / "+ʬ.Count+
+" inventories contain items\n");if(ʌ.Count>0){T.Append(È.Ř(' ',Ē-È.Ţ(ʌ.Count.ToString())).ToString()+ʌ.Count+" Special Containers\n");}if(ʺ.Count>0){T
+.Append(È.Ř(' ',Ē-È.Ţ(ʺ.Count.ToString())).ToString()+ʺ.Count+" Refineries: ");T.Append("Ore Balancing "+(
+enableOreBalancing?"ON":"OFF")+"\n");}if(ʱ.Count>0){T.Append(È.Ř(' ',Ē-È.Ţ(ʱ.Count.ToString())).ToString()+ʱ.Count+" O2/H2 Generators: ");
+T.Append("Ice Balancing "+(enableIceBalancing?"ON":"OFF")+"\n");}if(ʯ.Count>0){T.Append(È.Ř(' ',Ē-È.Ţ(ʯ.Count.ToString())
+).ToString()+ʯ.Count+" Reactors: ");T.Append("Uranium Balancing "+(enableUraniumBalancing?"ON":"OFF")+"\n");}if(ʾ.Count>0
+){T.Append(È.Ř(' ',Ē-È.Ţ(ʾ.Count.ToString())).ToString()+ʾ.Count+" Assemblers: ");T.Append("Craft "+(enableAutocrafting?
+"ON":"OFF")+" | ");T.Append("Uncraft "+(enableAutodisassembling?"ON":"OFF")+" | ");T.Append("Cleanup "+(
+enableAssemblerCleanup?"ON":"OFF")+"\n");}if(ʲ.Count>0){T.Append(È.Ř(' ',Ē-È.Ţ(ʲ.Count.ToString())).ToString()+ʲ.Count+" Survival Kits: ");T.
+Append("Ingot Crafting "+(enableBasicIngotCrafting?"ON":"OFF")+(ʺ.Count>0?" (Auto OFF - refineries exist)":"")+"\n");}T.Append
+("\n");ē=true;}if(Ĕ&&ʛ.Count!=0){T.Append("Last Action:\n"+ʛ[0]);ē=true;}if(!ē){T.Append("-- No informations to show --")
+;}return T;}StringBuilder Đ(IMyTextSurface È,List<IMyTerminalBlock>ď,string D){double Ď=0,č=0;foreach(var W in ď){var Ø=W
+.GetInventory(0);Ď+=(double)Ø.CurrentVolume;č+=(double)Ø.MaxVolume;}string Ï=ď.Count+"x "+D+":";string ō=Ď.ƞ();string œ=č
+.ƞ();StringBuilder Œ=ȃ(È,Ï,Ď,č,ō,œ);return Œ;}void ő(string Ő=null){if(ʘ.Count==0){Ȳ++;return;}for(int S=ʥ;S<ʘ.Count;S++)
+{if(Ǥ())return;ʥ++;var ķ=ʘ[S].ƥ(mainLCDKeyword);foreach(var Ķ in ķ){var Č=Ķ.Key;var Ç=Ķ.Value;bool Ę=Ç.Ʊ("showHeading");
+bool ė=Ç.Ʊ("showWarnings");bool Ė=Ç.Ʊ("showContainerStats");bool ĕ=Ç.Ʊ("showManagedBlocks");bool Ĕ=Ç.Ʊ("showLastAction");
+bool Ľ=Ç.Ʊ("scrollTextIfNeeded");StringBuilder T=new StringBuilder();if(Ő!=null){T.Append(Ő);}else{T=ę(Č,Ę,ė,Ė,ĕ,Ĕ);}T=Č.Ū(T
+,Ę?3:0,Ľ);Č.WriteText(T);}}Ȳ++;ʥ=0;}void Ŏ(){if(ʗ.Count==0){Ȳ++;return;}StringBuilder ŏ=new StringBuilder();if(ȳ.Count==0
+){ŏ.Append("- No problems detected -");}else{int Ŕ=1;foreach(var ŕ in ȳ){ŏ.Append(Ŕ+". "+ŕ.Replace("\n"," ")+"\n");Ŕ++;}}
+for(int S=ʤ;S<ʗ.Count;S++){if(Ǥ())return;ʤ++;var ķ=ʗ[S].ƥ(warningsLCDKeyword);foreach(var Ķ in ķ){var Č=Ķ.Key;var Ç=Ķ.Value
+;bool Ę=Ç.Ʊ("showHeading");bool Ľ=Ç.Ʊ("scrollTextIfNeeded");StringBuilder T=new StringBuilder();if(Ę){T.Append(
+"Isys/Dori Inventory Manager Warnings\n");T.Append(Č.Ř('=',Č.Ţ(T))).Append("\n\n");}T.Append(ŏ);T=Č.Ū(T,Ę?3:0,Ľ);Č.WriteText(T);}}Ȳ++;ʤ=0;}void ŗ(){if(ʙ.Count==
+0){Ȳ++;return;}StringBuilder Ŗ=new StringBuilder();if(ʛ.Count==0){Ŗ.Append("- Nothing to show yet -");}else{foreach(var ð
+in ʛ){Ŗ.Append(ð.Replace(": "," ").Replace("\n"," ")+"\n");}}for(int S=ʣ;S<ʙ.Count;S++){if(Ǥ())return;ʣ++;var ķ=ʙ[S].ƥ(
+actionsLCDKeyword);foreach(var Ķ in ķ){var Č=Ķ.Key;var Ç=Ķ.Value;bool Ę=Ç.Ʊ("showHeading");bool Ľ=Ç.Ʊ("scrollTextIfNeeded");StringBuilder
+T=new StringBuilder();if(Ę){T.Append("Isys/Dori Inventory Manager Actions\n");T.Append(Č.Ř('=',Č.Ţ(T))).Append("\n\n");}T.
+Append(Ŗ);T=Č.Ū(T,Ę?3:0,Ľ);Č.WriteText(T);}}Ȳ++;ʣ=0;}void Ŀ(){if(ʖ.Count==0){Ȳ++;return;}for(int S=ʢ;S<ʖ.Count;S++){if(Ǥ())
+return;ʢ++;var ķ=ʖ[S].ƥ(performanceLCDKeyword);foreach(var Ķ in ķ){var Č=Ķ.Key;var Ç=Ķ.Value;bool Ę=Ç.Ʊ("showHeading");bool Ľ=
+Ç.Ʊ("scrollTextIfNeeded");StringBuilder T=new StringBuilder();if(Ę){T.Append("Isys/Dori Inventory Manager Performance\n");T.
+Append(Č.Ř('=',Č.Ţ(T))).Append("\n\n");}T.Append(ʁ);T=Č.Ū(T,Ę?3:0,Ľ);Č.WriteText(T);}}Ȳ++;ʢ=0;}void ļ(){if(ʕ.Count==0){Ȳ++;
+return;}Dictionary<IMyTextSurface,string>Ļ=new Dictionary<IMyTextSurface,string>();Dictionary<IMyTextSurface,string>ĺ=new
+Dictionary<IMyTextSurface,string>();List<IMyTextSurface>Ĺ=new List<IMyTextSurface>();List<IMyTextSurface>ĸ=new List<IMyTextSurface
+>();foreach(var d in ʕ){var ķ=d.ƥ(inventoryLCDKeyword);foreach(var Ķ in ķ){if(Ķ.Value.Contains(inventoryLCDKeyword+":")){
+Ļ[Ķ.Key]=Ķ.Value;Ĺ.Add(Ķ.Key);}else{ĺ[Ķ.Key]=Ķ.Value;ĸ.Add(Ķ.Key);}}}HashSet<string>ľ=new HashSet<string>();foreach(var Č
+in Ļ){ľ.Add(System.Text.RegularExpressions.Regex.Match(Č.Value,inventoryLCDKeyword+@":[A-Za-z]+").Value);}ľ.RemoveWhere(ŀ
+=>ŀ=="");List<string>Ō=ľ.ToList();for(int S=ʡ;S<Ō.Count;S++){if(Ǥ())return;ʡ++;var Ŋ=Ļ.Where(ŉ=>ŉ.Value.Contains(Ō[S]));
+var ň=from pair in Ŋ orderby System.Text.RegularExpressions.Regex.Match(pair.Value,inventoryLCDKeyword+@":\w+").Value
+ascending select pair;IMyTextSurface Ň=ň.ElementAt(0).Key;string Ç=ň.ElementAt(0).Value;StringBuilder T=É(Ň,Ç);if(!Ç.ToLower().
+Contains("noscroll")){int ŋ=0;foreach(var Ł in ň){ŋ+=Ł.Key.Ş();}T=Ň.Ū(T,0,true,ŋ);}var ņ=T.ToString().Split('\n');int Ņ=ņ.Length
+;int ń=0;int Ń,ł;foreach(var Ł in ň){IMyTextSurface Č=Ł.Key;Č.FontSize=Ň.TextureSize.Y/Č.TextureSize.Y*Ň.FontSize;Č.Font=
+Ň.Font;Č.TextPadding=Ň.TextPadding;Č.Alignment=Ň.Alignment;Č.ContentType=ContentType.TEXT_AND_IMAGE;Ń=Č.Ş();ł=0;T.Clear()
+;while(ń<Ņ&&ł<Ń){T.Append(ņ[ń]+"\n");ń++;ł++;}Č.WriteText(T);}}for(int S=ʠ;S<ĸ.Count;S++){if(Ǥ())return;ʠ++;
+IMyTextSurface Č=ĸ[S];string Ç=ĺ[Č];StringBuilder T=É(Č,Ç);if(!Ç.ToLower().Contains("noscroll")){T=Č.Ū(T,0);}Č.WriteText(T);Č.
+Alignment=TextAlignment.LEFT;Č.ContentType=ContentType.TEXT_AND_IMAGE;}Ȳ++;ʡ=0;ʠ=0;}StringBuilder É(IMyTextSurface È,string Ç){
+StringBuilder T=new StringBuilder();var Æ=Ç.Split('\n').ToList();Æ.RemoveAll(Å=>Å.StartsWith("@")||Å.Length<1);bool Ä=true;try{if(Æ[0
+].Length<1)Ä=false;}catch{Ä=false;}if(!Ä){T.Append("This screen supports (partial) item or type names, regex and Echo commands. All settings are done in the custom data.\n"
++"Examples:\n  @0 IIM-inventory\n  Component\n  SteelPlate\n"+@"  Iron\W"+"\n  Echo My cool text\n\n"+
+"Optionally, add a max amount for the bars as a 2nd parameter.\n"+"Example:\n  @0 IIM-inventory\n  Ingot 100000\n\n"+"At last, add any of these 6 modifiers (optional):\n"+
+"  'noHeading' to hide the heading\n"+"  'singleLine' to force one line per item\n"+"  'noBar' to hide the bars\n"+
+"  'noScroll' to prevent the screen from scrolling\n"+"  'hideEmpty' to hide items that have an amount of 0\n"+"  'hideType' to hide the type behind the item name\n\n"+
+"Example:\n  @0 IIM-inventory\n  Component 100000 noBar noHeading hideEmpty hideType\n\n"+"Full guide: https://steamcommunity.com/sharedfiles/filedetails/?id=1226261795");}else{foreach(var Ê in Æ){var Ã=Ê.
+Split(' ');double Á=-1;bool À=false;bool º=false;bool µ=false;bool ª=false;bool z=false;if(Ã.Length>=2){try{Á=Convert.
+ToDouble(Ã[1]);}catch{Á=-1;}}string w=Ê.ToLower();if(w.Contains("noheading"))À=true;if(w.Contains("nobar"))º=true;if(w.Contains(
+"hideempty"))µ=true;if(w.Contains("hidetype"))ª=true;if(w.Contains("singleline"))z=true;if(w.StartsWith("echoc")){string Â=Ê.ƍ(
+"echoc ","").ƍ("echoc","");T.Append(È.Ř(' ',(È.Ś()-È.Ţ(Â))/2)).Append(Â+"\n");}else if(w.StartsWith("echor")){string Â=Ê.ƍ(
+"echor ","").ƍ("echor","");T.Append(È.Ř(' ',È.Ś()-È.Ţ(Â))).Append(Â+"\n");}else if(w.StartsWith("echo")){T.Append(Ê.ƍ("echo ",""
+).ƍ("echo","")+"\n");}else{T.Append(Ñ(È,Ã[0],Á,À,º,µ,ª,z));}}}if(T.Length>2){return T.Replace("\n","",0,2);}else{return
+new StringBuilder("Nothing to show at the moment...");}}StringBuilder Ñ(IMyTextSurface È,string Ó,double Á,bool À=false,
+bool º=false,bool µ=false,bool ª=false,bool z=false){StringBuilder T=new StringBuilder();bool Ò=Á==-1?true:false;foreach(var
+Ð in Ȓ){if(System.Text.RegularExpressions.Regex.IsMatch(Ð.ToString().ToLower(),Ó.ToLower())){if(T.Length==0&&!À){string Ï
+="Itemfilter: '"+Ó+"'";T.Append("\n"+È.Ř(' ',(È.Ś()-È.Ţ(Ï))/2)).Append(Ï+"\n\n");}double L=f(Ð);if(L==0&&µ)continue;if(Ò)
+{Á=Ǻ(Ð,true);if(Á==0)continue;}string Î=Ð.SubtypeName;if(Ð.ToString().EndsWith("Ingot/Stone"))Î="Gravel";if(!ª)Î+=" ("+Ð.
+TypeId.ToString().Replace(Ƀ,"").Substring(0,2)+")";T.Append(ȃ(È,Î,L,Á,L.Ɯ(),Á.Ɯ(),º,z));}}if(T.Length==0&&!µ){T.Append(
+"Error!\n\n");T.Append("No items containing '"+Ó+
+"' found!\n\nCheck the custom data of this LCD and enter a valid type, item name or regex expression!\n");}return T;}void Í(string Ì=""){ʜ=ʜ>=3?0:ʜ+1;Echo("Isys/Dori Inventory Manager "+ʞ[ʜ]+"\n====================\n");if(ŕ!=
+null){Echo("Warning!\n"+ŕ+"\n");}StringBuilder T=new StringBuilder();T.Append("Script is running in "+(Ȥ?"station":"ship")+
+" mode\n\n");T.Append("Task: "+ț+Ì+"\n");T.Append("Script step: "+Ȯ+" / "+(Ț.Length-1)+"\n\n");T.Append(ǧ);if(ʨ.Count>0){T.Append(
+"[No Sorting] grids:\n==============\n");foreach(var u in ʨ){T.Append(u.CustomName+"\n");}T.Append("\n");}if(ʓ.Count>0){T.Append(
+"[No IIM] grids:\n===========\n");foreach(var u in ʓ){T.Append(u.CustomName+"\n");}}ʁ=T;Echo(T.ToString());if(ʘ.Count==0){Echo(
+"Hint:\nBuild a LCD and add the main LCD\nkeyword '"+mainLCDKeyword+"' to its name to get\nmore informations about your base\nand the current script actions.\n");}}double R
+(string Y,IMyTerminalBlock P,int O,IMyTerminalBlock N,int M,double L=-1,bool K=false){var J=P.GetInventory(O);var I=N.
+GetInventory(M);if(I.IsFull||L==0){return 0;}var H=new List<MyInventoryItem>();J.GetItems(H);if(H.Count==0)return 0;double G=0;
+MyDefinitionId F=new MyDefinitionId();MyDefinitionId E=new MyDefinitionId();string D,C,B="";bool Q=false;double A=L;for(int S=H.Count-
+1;S>=0;S--){F=H[S].Type;if(K?F.ToString()==Y:F.ToString().Contains(Y)){if(A<0&&F!=E)G=0;E=F;D=F.TypeId.ToString().Replace
+(Ƀ,"");C=F.SubtypeId.ToString();Q=true;if(!J.CanTransferItemTo(I,F)){Ƽ("'"+C+"' couldn't be transferred\nfrom '"+P.
+CustomName+"'\nto '"+N.CustomName+"'\nThere's no valid conveyor path!");return 0;}double r=(double)H[S].Amount;double o=0;bool m=
+false;if(A==-1){m=J.TransferItemTo(I,S,null,true);}else if(A==-0.5){double k=Math.Ceiling((double)H[S].Amount/2);m=J.
+TransferItemTo(I,S,null,true,(VRage.MyFixedPoint)k);}else{if(!D.Contains(Ɂ))L=Math.Ceiling(L);m=J.TransferItemTo(I,S,null,true,(VRage.
+MyFixedPoint)L);}if(!m){Ƽ("'"+C+"' couldn't be transferred\nfrom '"+P.CustomName+"'\nto '"+N.CustomName+"'\nThe inventory is full!")
+;return 0;}H.Clear();J.GetItems(H);try{if((MyDefinitionId)H[S].Type==F){o=(double)H[S].Amount;}}catch{o=0;}double h=r-o;G
++=h;L-=h;if(h>0){if(B!="")B+=", ";B+=Math.Round(h,2)+" "+C+" "+D;}if(L<=0&&A>=0)break;if(!I.ư(inventoryFullBuffer))break;}
+}if(!Q)return 0;if(G>0){Ǎ("Moved: "+B+"\nfrom: '"+P.CustomName+"'\nto: '"+N.CustomName+"'");}else{B=Math.Round(L,2)+" "+Y
+.Replace(Ƀ,"");if(A==-1)B="all items";if(A==-0.5)B="half of the items";Ƽ("Couldn't transfer '"+B+"'\nfrom '"+P.CustomName
++"'\nto '"+N.CustomName+"'\nCheck conveyor connection!");}return G;}double f(MyDefinitionId F,IMyTerminalBlock d,int q=0)
+{return(double)d.GetInventory(q).GetItemAmount(F);;}IMyTerminalBlock Z(MyDefinitionId F,bool X=false,IMyTerminalBlock N=
+null){try{if(ʈ.GetInventory(0).FindItem(F)!=null&&ʈ!=N){return ʈ;}}catch{}foreach(var W in ʬ){if(F.SubtypeId.ToString()==
+"Ice"&&W.GetType().ToString().Contains("MyGasGenerator"))continue;if(W.GetInventory(0).FindItem(F)!=null){ʈ=W;return W;}}if(X
+){foreach(var W in ʌ){if(N!=null){if(í(W)<=í(N))continue;}if(W.GetInventory(0).FindItem(F)!=null){return W;}}}return null
+;}IMyTerminalBlock V(IMyTerminalBlock U,List<IMyTerminalBlock>v){IMyTerminalBlock Ô;Ô=å(U,v);if(Ô!=null)return Ô;Ô=å(U,ʵ)
+;if(Ô==null)Ƽ("'"+U.CustomName+"'\nhas no empty containers to move its items!");return Ô;}IMyTerminalBlock å(
+IMyTerminalBlock U,List<IMyTerminalBlock>v){var î=U.GetInventory(0);foreach(var W in v){if(W==U)continue;var Ø=W.GetInventory(0);if(Ø.ư(
+inventoryFullBuffer)){if(!W.GetInventory(0).IsConnectedTo(î))continue;return W;}}return null;}int í(IMyTerminalBlock d){string ì=System.
+Text.RegularExpressions.Regex.Match(d.CustomName,@"\[p(\d+|max|min)\]",System.Text.RegularExpressions.RegexOptions.
+IgnoreCase).Groups[1].Value.ToLower();int ï=0;bool ë=true;if(ì=="max"){ï=int.MinValue;}else if(ì=="min"){ï=int.MaxValue;}else{ë=
+Int32.TryParse(ì,out ï);}if(!ë){string u=d.IsSameConstructAs(Me)?"":"1";Int32.TryParse(u+d.EntityId.ToString().Substring(0,4)
+,out ï);}return ï;}string é(string æ){ú();var è=Storage.Split('\n');foreach(var Ê in è){if(Ê.Contains(æ)){return Ê.
+Replace(æ+"=","");}}return"!404notfound";}void ç(string æ,string ê=""){ú();var è=Storage.Split('\n');string õ="";foreach(var Ê
+in è){if(Ê.Contains(æ)){õ+=æ+"="+ê+"\n";}else{õ+=Ê+"\n";}}Storage=õ.TrimEnd('\n');}void ú(){var è=Storage.Split('\n');if(è
+.Length!=Ʌ.Count){string õ="";foreach(var Ð in Ʌ){õ+=Ð.Key+"="+Ð.Value+"\n";}Storage=õ.TrimEnd('\n');}}void ù(
+IMyTerminalBlock W){foreach(var ø in Ȧ.Keys.ToList()){Ȧ[ø]="0";}string û="Special Container modes:";List<string>ö=new List<string>();
+List<string>ô=W.CustomData.Replace("\n\n\n","\n\n").Split('\n').ToList();bool Õ=false,ó=false,ò=false;int ñ=-1;for(int S=0;S
+<ô.Count;S++){if(ñ==-1){if(ô[S].Contains(û)){ñ=S;continue;}else{ö.Add(ô[S]);continue;}}if(ô[S].StartsWith("- "))continue;
+var ð=ô[S].Split('=');if(!ó&&ð.Length!=2){continue;}else if(ó&&ð.Length!=2){ò=true;}if(ò){ö.Add(ô[S]);continue;}ó=true;if(!
+Ȧ.ContainsKey(ð[0])){MyDefinitionId F;if(MyDefinitionId.TryParse(Ƀ+ð[0],out F)){Ý(F);Õ=true;}}Ȧ[ð[0]]=ð[1];}if(Õ)ä();for(
+int S=ö.Count-1;S>=0;S--){if(ö[S]==string.Empty){ö.RemoveAt(S);}else{break;}}try{while(ö[0]==string.Empty){ö.RemoveAt(0);}}
+catch{}if(ñ>0)ö.Add("");ö.Add("@"+û);ö.Add("");ö.Add("- Normal: stores wanted amount, removes excess. Usage: item=100");ö.Add
+("- Minimum: stores wanted amount, ignores excess. Usage: item=100M");ö.Add(
+"- Limiter: doesn't store items, only removes excess. Usage: item=100L");ö.Add("- All: stores all items it can get until it's full. Usage: item=All");ö.Add("");foreach(var Ð in Ȧ){ö.Add(Ð.Key
++"="+Ð.Value);}W.CustomData=string.Join("\n",ö);}void ß(){ʭ.Clear();ʭ.AddRange(ȏ);ʭ.AddRange(ȑ);ʭ.AddRange(Ȑ);ʭ.AddRange(
+Ȏ);ʭ.AddRange(ȍ);ʭ.AddRange(Ȍ);ʭ.AddRange(ȋ);ʭ.AddRange(Ȋ);ʭ.AddRange(ȉ);ʭ.AddRange(Ȉ);Ȧ.Clear();foreach(var Ð in ȏ){Ȧ[ɀ+
+"/"+Ð]="0";}foreach(var Ð in ȑ){Ȧ[ɂ+"/"+Ð]="0";}foreach(var Ð in Ȑ){Ȧ[Ɂ+"/"+Ð]="0";}foreach(var Ð in Ȏ){Ȧ[ȿ+"/"+Ð]="0";}
+foreach(var Ð in ȍ){Ȧ[Ⱦ+"/"+Ð]="0";}foreach(var Ð in Ȍ){Ȧ[Ƚ+"/"+Ð]="0";}foreach(var Ð in ȋ){Ȧ[Ȫ+"/"+Ð]="0";}foreach(var Ð in Ȋ)
+{Ȧ[Ȗ+"/"+Ð]="0";}foreach(var Ð in ȉ){Ȧ[ȟ+"/"+Ð]="0";}foreach(var Ð in Ȉ){Ȧ[Ȕ+"/"+Ð]="0";}}void Ú(){var H=new List<
+MyInventoryItem>();var Ù=new HashSet<MyInventoryItem>();foreach(var Ø in ʩ){H.Clear();Ø.GetInventory(0).GetItems(H);Ù.UnionWith(H);}var
+Ö=new List<MyDefinitionId>();foreach(var Ð in Ù){Ö.Add(Ð.Type);}var Õ=Ö.Except(Ȓ);foreach(var Ð in Õ){Ǎ(
+"Found new item:\n"+Ð.SubtypeId.ToString()+" ("+Ð.TypeId.ToString().Replace(Ƀ,"")+")");à(Ð);Ý(Ð);Ǉ(Ð);if(Ǥ())return;}}bool ä(){Ë();var Ü=Me
+.CustomData.Split('\n');bool ã=false;foreach(var Ê in Ü){var â=Ê.Split(';');if(â.Length<2)continue;MyDefinitionId F;if(!
+MyDefinitionId.TryParse(â[0],out F))continue;if(ʾ.Count==0){ã=true;}else{MyDefinitionId á;if(MyDefinitionId.TryParse(â[1],out á)){if(ǋ
+(á)){ǵ(F,á);}else{ǎ(F);continue;}}}à(F);Ǵ(F);}if(ã)return false;return true;}void à(MyDefinitionId F){string D=F.TypeId.
+ToString().Replace(Ƀ,"");string C=F.SubtypeId.ToString();if(D==ɂ){ȑ.Add(C);ƽ(C);if(!C.Contains("Ice")){foreach(var Þ in ʺ){if(Þ.
+GetInventory(0).CanItemsBeAdded(1,F)){ɇ.Add(C);break;}}}}else if(D==Ɂ){Ȑ.Add(C);}else if(D==ɀ){ȏ.Add(C);}else if(D==ȿ){Ȏ.Add(C);}
+else if(D==Ⱦ){ȍ.Add(C);}else if(D==Ƚ){Ȍ.Add(C);}else if(D==Ȫ){ȋ.Add(C);}else if(D==Ȗ){Ȋ.Add(C);}else if(D==ȟ){ȉ.Add(C);}else
+if(D==Ȕ){Ȉ.Add(C);}}void Ý(MyDefinitionId F){Ë();var Ü=Me.CustomData.Split('\n').ToList();foreach(var Ê in Ü){try{if(Ê.
+Substring(0,Ê.IndexOf(";"))==F.ToString())return;}catch{}}for(int S=Ü.Count-1;S>=0;S--){if(Ü[S].Contains(";")){Ü.Insert(S+1,F+
+";noBP");break;}}Me.CustomData=String.Join("\n",Ü);Ǵ(F);}void Ë(){if(!Me.CustomData.Contains(ȼ)){Me.CustomData=(Ȥ?ȣ:Ȣ)+ȼ;}}void
+Û(){if(ɋ!=null){MyDefinitionId á,F;var H=new List<MyInventoryItem>();ɋ.GetInventory(1).GetItems(H);var ĥ=new List<
+MyProductionItem>();ɋ.GetQueue(ĥ);try{á=ĥ[0].BlueprintId;}catch{ɋ.CustomName=Ɋ;ɋ=null;return;}try{F=H[0].Type;}catch{ȭ=true;return;}ɋ.
+CustomName=Ɋ;if(ɋ.Mode==MyAssemblerMode.Assembly&&á==ɉ){if(!Ɋ.Contains(learnManyKeyword))ɋ.CustomName=Ɋ.Replace(" "+learnKeyword,
+"").Replace(learnKeyword+" ","");ɋ.ClearQueue();ɉ=new MyDefinitionId();Ǎ(
+"Learned and saved crafting blueprint for item:\n"+F.SubtypeId.ToString()+" ("+F.TypeId.ToString().Replace(Ƀ,"")+")");Ǵ(F);à(F);ǵ(F,á);Ý(F);Ǐ(F,á);Ǌ(ɋ);ɋ=null;return;}
+else if(ĥ.Count!=1){Ƽ("Blueprint learning aborted!\nExactly 1 itemstack in the queue and output is needed to learn new recipes! Also, did you queue up at least 100 items?"
+);Ǌ(ɋ);ȭ=true;return;}}ɋ=null;ɉ=new MyDefinitionId();foreach(var ǂ in ʴ){var ĥ=new List<MyProductionItem>();ǂ.GetQueue(ĥ)
+;if(ĥ.Count==1&&ǂ.Mode==MyAssemblerMode.Assembly){if(!Ǌ(ǂ))return;ɋ=ǂ;ɉ=ĥ[0].BlueprintId;Ɋ=ǂ.CustomName;ǂ.CustomName=
+"Learning "+ɉ.SubtypeName+" in: "+ǂ.CustomName;ȭ=true;return;}}}bool Ǌ(IMyAssembler ǂ){if(ǂ.GetInventory(1).ItemCount!=0){
+IMyTerminalBlock N=V(ǂ,ʐ);if(N!=null){R("",ǂ,1,N,0);return true;}else{Ƽ(
+"Can't learn blueprint!\nNo free containers to clear the output inventory found!");return false;}}return true;}bool ǋ(MyDefinitionId á){try{foreach(var ǂ in ʳ){if(ǂ.CanUseBlueprint(á))return true;}}
+catch{return false;}return false;}bool ǈ(){if(Ȓ.Count==0)return true;for(int S=0;S<10;S++){if(Ɉ>=Ȓ.Count){Ɉ=0;return true;}Ǉ(
+Ȓ.ElementAt(Ɉ));Ɉ++;}return false;}void Ǉ(MyDefinitionId F){if(ʾ.Count==0)return;ȷ=false;MyDefinitionId á;bool ǆ=ȗ.
+TryGetValue(F,out á);if(ǆ)ǆ=ǋ(á);if(!ǆ){var ǉ=new List<string>{"","Component","Magazine","AutoPistol"};foreach(var ǌ in ǉ){if(ǒ(F,ǌ
+))return;if(ȷ)break;}for(int S=10;S<=200;S+=10){if(ȷ)break;foreach(var ǌ in ǉ){if(ǒ(F,ǌ,"Position"+S.ToString("0000")+"_"
+))return;}}Ǎ("The crafting blueprint of\n"+F+"\ncould not be guessed automatically! You have to teach it manually (see guide topic: 'Autocrafting unknown / modded items')."
+);}}bool ǒ(MyDefinitionId F,string ǌ,string Ǒ=""){MyDefinitionId á;string ǐ=ȓ+Ǒ+F.SubtypeId.ToString().Replace(
+"AutoPistolItem","").Replace("PistolItem","").Replace("Item","")+ǌ;try{if(!MyDefinitionId.TryParse(ǐ,out á))return false;}catch(
+ArgumentException){ȷ=true;return false;}if(ǋ(á)){ǵ(F,á);Ǐ(F,á);Ǎ("Automatically learned and saved crafting blueprint for item:\n"+F.
+SubtypeId.ToString()+" ("+F.TypeId.ToString().Replace(Ƀ,"")+")");return true;}return false;}void Ǐ(MyDefinitionId F,
+MyDefinitionId á){Ë();var Ü=Me.CustomData.Split('\n');for(var S=0;S<Ü.Length;S++){var â=Ü[S].Split(';');if(â[0]!=F.ToString())continue
+;Ü[S]=â[0]+";"+á.ToString();Me.CustomData=String.Join("\n",Ü);return;}}void ǎ(MyDefinitionId F){Ë();var Ü=Me.CustomData.
+Split('\n').ToList();Ü.RemoveAll(S=>S.Contains(F.ToString()+";"));Me.CustomData=String.Join("\n",Ü);}void Ǎ(string Ő){ʛ.
+Insert(0,ʚ+Ő);if(ʛ.Count>=maxEntries)ʛ.RemoveAt(maxEntries-1);}void Ƽ(string Ő){ȳ.Add(Ő);ȱ.Add(Ő);ŕ=ȳ.ElementAt(0);}void ƻ(){
+Me.CustomData="";foreach(var W in ʌ){List<string>Ü=W.CustomData.Replace(" ","").TrimEnd('\n').Split('\n').ToList();Ü.
+RemoveAll(Ê=>!Ê.Contains("=")||Ê.Contains("=0"));W.CustomData=string.Join("\n",Ü);}Echo("Stored items deleted!\n");if(ʌ.Count>0)
+Echo("Also deleted itemlists of "+ʌ.Count+" Special containers!\n");Echo("Please hit 'Recompile'!\n\nScript stopped!");}void
+ƺ(){ȇ.Clear();List<IMyTerminalBlock>ƹ=ʶ.ToList<IMyTerminalBlock>();List<IMyTerminalBlock>Ƹ=ʹ.ToList<IMyTerminalBlock>();Ʒ
+(ʩ,0);Ʒ(ƹ,1);Ʒ(Ƹ,1);}void Ʒ(List<IMyTerminalBlock>ƶ,int q){for(int S=0;S<ƶ.Count;S++){var H=new List<MyInventoryItem>();ƶ
+[S].GetInventory(q).GetItems(H);for(int ģ=0;ģ<H.Count;ģ++){MyDefinitionId F=H[ģ].Type;if(ȇ.ContainsKey(F)){ȇ[F]+=(double)
+H[ģ].Amount;}else{ȇ[F]=(double)H[ģ].Amount;}}}}double f(MyDefinitionId F){double Ɗ;ȇ.TryGetValue(F,out Ɗ);return Ɗ;}void
+ƽ(string Ǆ){if(!Ʉ.ContainsKey(Ǆ)){Ʉ[Ǆ]=0.5;}}double ǅ(string Ǆ){double Ɗ;Ǆ=Ǆ.Replace(Ƀ+ɂ+"/","");Ʉ.TryGetValue(Ǆ,out Ɗ);
+return Ɗ!=0?Ɗ:0.5;}void ǃ(){Ȇ.Clear();foreach(IMyAssembler ǂ in ʾ){var ĥ=new List<MyProductionItem>();ǂ.GetQueue(ĥ);if(ĥ.Count
+>0&&!ǂ.IsProducing){if(ǂ.Mode==MyAssemblerMode.Assembly)Ƽ("'"+ǂ.CustomName+
+"' has a queue but is currently not assembling!\nAre there enough ingots for the craft?");if(ǂ.Mode==MyAssemblerMode.Disassembly)Ƽ("'"+ǂ.CustomName+
+"' has a queue but is currently not disassembling!\nAre the items to disassemble missing?");}foreach(var Ð in ĥ){MyDefinitionId á=Ð.BlueprintId;if(Ȇ.ContainsKey(á)){Ȇ[á]+=(double)Ð.Amount;}else{Ȇ[á]=(double)Ð.
+Amount;}}}}double ǁ(MyDefinitionId á){double Ɗ;Ȇ.TryGetValue(á,out Ɗ);return Ɗ;}void ǀ(MyDefinitionId F,double L){ȕ[F]=L;}
+double ƿ(MyDefinitionId á){int Ɗ;if(!ȅ.TryGetValue(á,out Ɗ))Ɗ=0;return Ɗ;}void ƾ(MyDefinitionId F,int ê){ȅ[F]=ê;}double Ǻ(
+MyDefinitionId F,bool ǹ=false){double Ɗ;if(!ȕ.TryGetValue(F,out Ɗ)&&ǹ)Ɗ=10000;return Ɗ;}MyDefinitionId Ǹ(MyDefinitionId F,out bool ǆ){
+MyDefinitionId á;ǆ=ȗ.TryGetValue(F,out á);return á;}MyDefinitionId Ƿ(MyDefinitionId á){MyDefinitionId F;ȩ.TryGetValue(á,out F);return
+F;}void ǵ(MyDefinitionId F,MyDefinitionId á){ȗ[F]=á;ȩ[á]=F;}void Ǵ(MyDefinitionId F){Ȓ.Add(F);ȧ[F.SubtypeId.ToString()]=F
+;}MyDefinitionId Ƕ(string C){MyDefinitionId F=new MyDefinitionId();ȧ.TryGetValue(C,out F);return F;}StringBuilder ȃ(
+IMyTextSurface È,string Ï,double ê,double ȁ,string Ȁ=null,string ǿ=null,bool º=false,bool Ȃ=false,string Ē=""){string ō=ê.ToString();
+string œ=ȁ.ToString();if(Ȁ!=null){ō=Ȁ;}if(ǿ!=null){œ=ǿ;}float ƀ=È.FontSize;float Ǿ=0.61f;float ǽ=1.01f;if(È.Font=="Monospace")
+{Ǿ=0.41f;ǽ=0.81f;}float Ɖ=È.Ś();char Ǽ=' ';float ǻ=È.š(Ǽ);StringBuilder ǳ=new StringBuilder(" "+ê.ƙ(ȁ));ǳ=È.Ř(Ǽ,È.Ţ(
+"9999.9%")-È.Ţ(ǳ)).Append(ǳ);StringBuilder ǲ=new StringBuilder(ō+" / "+œ);StringBuilder Ǔ=new StringBuilder();StringBuilder Ǡ=new
+StringBuilder();StringBuilder ǟ;if(ȁ==0){Ǔ.Append(Ē+Ï+" ");ǟ=È.Ř(Ǽ,Ɖ-È.Ţ(Ǔ)-È.Ţ(ō));Ǔ.Append(ǟ).Append(ō);return Ǔ.Append("\n");}
+double ǝ=0;if(ȁ>0)ǝ=ê/ȁ>=1?1:ê/ȁ;if(Ȃ&&!º){if(ƀ<Ǿ||(ƀ<ǽ&&Ɖ>512)){Ǔ.Append(Ǟ(È,Ɖ*0.25f,ǝ,Ē)+" "+Ï+" ");ǟ=È.Ř(Ǽ,Ɖ*0.75-È.Ţ(Ǔ)-È.
+Ţ(ō+" /"));Ǔ.Append(ǟ).Append(ǲ);ǟ=È.Ř(Ǽ,Ɖ-È.Ţ(Ǔ)-È.Ţ(ǳ));Ǔ.Append(ǟ);Ǔ.Append(ǳ);}else{Ǔ.Append(Ǟ(È,Ɖ*0.3f,ǝ,Ē)+" "+Ï+
+" ");ǟ=È.Ř(Ǽ,Ɖ-È.Ţ(Ǔ)-È.Ţ(ǳ));Ǔ.Append(ǟ);Ǔ.Append(ǳ);}}else{Ǔ.Append(Ē+Ï+" ");if(ƀ<Ǿ||(ƀ<ǽ&&Ɖ>512)){ǟ=È.Ř(Ǽ,Ɖ*0.5-È.Ţ(Ǔ)-È
+.Ţ(ō+" /"));Ǔ.Append(ǟ).Append(ǲ);ǟ=È.Ř(Ǽ,Ɖ-È.Ţ(Ǔ)-È.Ţ(ǳ));Ǔ.Append(ǟ).Append(ǳ);if(!º){Ǡ=Ǟ(È,Ɖ,ǝ,Ē).Append("\n");}}else{
+ǟ=È.Ř(Ǽ,Ɖ-È.Ţ(Ǔ)-È.Ţ(ǲ));Ǔ.Append(ǟ).Append(ǲ);if(!º){Ǡ=Ǟ(È,Ɖ-È.Ţ(ǳ),ǝ,Ē);Ǡ.Append(ǳ).Append("\n");}}}return Ǔ.Append(
+"\n").Append(Ǡ);}StringBuilder Ǟ(IMyTextSurface È,float Ɓ,double ǝ,string Ē){StringBuilder ǜ,ǚ;char Ǚ='[';char ǘ=']';char Ǘ=
+'I';char ǖ='∙';float Ǖ=È.š(Ǚ);float ǔ=È.š(ǘ);float Ǜ=0;if(Ē!="")Ǜ=È.Ţ(Ē);float Ǣ=Ɓ-Ǖ-ǔ-Ǜ;ǜ=È.Ř(Ǘ,Ǣ*ǝ);ǚ=È.Ř(ǖ,Ǣ-È.Ţ(ǜ));
+return new StringBuilder().Append(Ē).Append(Ǚ).Append(ǜ).Append(ǚ).Append(ǘ);}StringBuilder ǧ=new StringBuilder(
+"No performance Information available!");Dictionary<string,int>Ǳ=new Dictionary<string,int>();List<int>ǯ=new List<int>(new int[600]);List<double>Ǯ=new List<
+double>(new double[600]);double ǭ,Ǭ,ǫ,Ǫ,ǩ;int ǰ,Ǩ=0;void Ǧ(string ǥ){Ǩ=Ǩ>=599?0:Ǩ+1;ǰ=Runtime.CurrentInstructionCount;if(ǰ>Ǭ)Ǭ
+=ǰ;ǯ[Ǩ]=ǰ;Ǫ=ǯ.Sum()/ǯ.Count;ǧ.Clear();ǧ.Append("Instructions: "+ǰ+" / "+Runtime.MaxInstructionCount+"\n");ǧ.Append(
+"Max. Instructions: "+Ǭ+" / "+Runtime.MaxInstructionCount+"\n");ǧ.Append("Avg. Instructions: "+Math.Floor(Ǫ)+" / "+Runtime.
+MaxInstructionCount+"\n\n");ǭ=Runtime.LastRunTimeMs;if(ǭ>ǫ&&Ǳ.ContainsKey(ǥ))ǫ=ǭ;Ǯ[Ǩ]=ǭ;ǩ=Ǯ.Sum()/Ǯ.Count;ǧ.Append("Last runtime: "+Math.
+Round(ǭ,4)+" ms\n");ǧ.Append("Max. runtime: "+Math.Round(ǫ,4)+" ms\n");ǧ.Append("Avg. runtime: "+Math.Round(ǩ,4)+" ms\n\n");ǧ
+.Append("Instructions per Method:\n");Ǳ[ǥ]=ǰ;foreach(var Ð in Ǳ.OrderByDescending(S=>S.Value)){ǧ.Append("- "+Ð.Key+": "+Ð
+.Value+"\n");}ǧ.Append("\n");}bool Ǥ(double ê=10){return Runtime.CurrentInstructionCount>ê*1000;}List<IMyTerminalBlock>ǣ(
+string Ƥ,string[]Ƶ=null,string ž="Debug",float ţ=0.6f,float ż=2f){string Ż="[IsyLCD]";var ź=new List<IMyTerminalBlock>();
+GridTerminalSystem.GetBlocksOfType<IMyTextSurfaceProvider>(ź,Ÿ=>Ÿ.IsSameConstructAs(Me)&&(Ÿ.CustomName.Contains(Ƥ)||(Ÿ.CustomName.Contains
+(Ż)&&Ÿ.CustomData.Contains(Ƥ))));var Ź=ź.FindAll(Ÿ=>Ÿ.CustomName.Contains(Ƥ));foreach(var È in Ź){È.CustomName=È.
+CustomName.Replace(Ƥ,"").Replace(" "+Ƥ,"").TrimEnd(' ');bool Ž=false;bool ŷ=false;int ŵ=0;if(È is IMyTextSurface){if(!È.CustomName
+.Contains(Ż))Ž=true;if(!È.CustomData.Contains(Ƥ)){ŷ=true;È.CustomData="@0 "+Ƥ+(Ƶ!=null?"\n"+String.Join("\n",Ƶ):"");}}
+else if(È is IMyTextSurfaceProvider){if(!È.CustomName.Contains(Ż))Ž=true;int Ŵ=(È as IMyTextSurfaceProvider).SurfaceCount;
+for(int S=0;S<Ŵ;S++){if(!È.CustomData.Contains("@"+S)){ŷ=true;ŵ=S;È.CustomData+=(È.CustomData==""?"":"\n\n")+"@"+S+" "+Ƥ+(Ƶ
+!=null?"\n"+String.Join("\n",Ƶ):"");break;}}}else{ź.Remove(È);}if(Ž)È.CustomName+=" "+Ż;if(ŷ){var Č=(È as
+IMyTextSurfaceProvider).GetSurface(ŵ);Č.Font=ž;Č.FontSize=ţ;Č.TextPadding=ż;Č.Alignment=TextAlignment.LEFT;Č.ContentType=ContentType.
+TEXT_AND_IMAGE;}}return ź;}
+}class ų:IComparer<MyDefinitionId>{public int Compare(MyDefinitionId Ų,MyDefinitionId ű){return Ų.ToString().CompareTo(ű.
+ToString());}}class Ŷ:IEqualityComparer<MyInventoryItem>{public bool Equals(MyInventoryItem Ų,MyInventoryItem ű){return Ų.
+ToString()==ű.ToString();}public int GetHashCode(MyInventoryItem Ð){return Ð.ToString().GetHashCode();}}public static partial
+class Ƈ{private static Dictionary<char,float>Ɔ=new Dictionary<char,float>();public static void ƅ(string Ƅ,float ƃ){foreach(
+char ſ in Ƅ){Ɔ[ſ]=ƃ;}}public static void Ƃ(){if(Ɔ.Count>0)return;ƅ(
+"3FKTabdeghknopqsuy£µÝàáâãäåèéêëðñòóôõöøùúûüýþÿāăąďđēĕėęěĝğġģĥħĶķńņňŉōŏőśŝşšŢŤŦũūŭůűųŶŷŸșȚЎЗКЛбдекруцяёђћўџ",18);ƅ("ABDNOQRSÀÁÂÃÄÅÐÑÒÓÔÕÖØĂĄĎĐŃŅŇŌŎŐŔŖŘŚŜŞŠȘЅЊЖф□",22);ƅ("#0245689CXZ¤¥ÇßĆĈĊČŹŻŽƒЁЌАБВДИЙПРСТУХЬ€",20);ƅ(
+"￥$&GHPUVY§ÙÚÛÜÞĀĜĞĠĢĤĦŨŪŬŮŰŲОФЦЪЯжы†‡",21);ƅ("！ !I`ijl ¡¨¯´¸ÌÍÎÏìíîïĨĩĪīĮįİıĵĺļľłˆˇ˘˙˚˛˜˝ІЇії‹›∙",9);ƅ("？7?Jcz¢¿çćĉċčĴźżžЃЈЧавийнопсъьѓѕќ",17);ƅ(
+"（）：《》，。、；【】(),.1:;[]ft{}·ţťŧț",10);ƅ("+<=>E^~¬±¶ÈÉÊË×÷ĒĔĖĘĚЄЏЕНЭ−",19);ƅ("L_vx«»ĹĻĽĿŁГгзлхчҐ–•",16);ƅ("\"-rª­ºŀŕŗř",11);ƅ("WÆŒŴ—…‰",32);ƅ("'|¦ˉ‘’‚",7)
+;ƅ("@©®мшњ",26);ƅ("mw¼ŵЮщ",28);ƅ("/ĳтэє",15);ƅ("\\°“”„",13);ƅ("*²³¹",12);ƅ("¾æœЉ",29);ƅ("%ĲЫ",25);ƅ("MМШ",27);ƅ("½Щ",30);
+ƅ("ю",24);ƅ("ј",8);ƅ("љ",23);ƅ("ґ",14);ƅ("™",31);}public static Vector2 ƈ(this IMyTextSurface Č,StringBuilder Ő){Ƃ();
+Vector2 Ɓ=new Vector2();if(Č.Font=="Monospace"){float ƀ=Č.FontSize;Ɓ.X=(float)(Ő.Length*19.4*ƀ);Ɓ.Y=(float)(28.8*ƀ);return Ɓ;}
+else{float ƀ=(float)(Č.FontSize*0.779);foreach(char ſ in Ő.ToString()){try{Ɓ.X+=Ɔ[ſ]*ƀ;}catch{}}Ɓ.Y=(float)(28.8*Č.FontSize)
+;return Ɓ;}}public static float Ţ(this IMyTextSurface È,StringBuilder Ő){Vector2 ś=È.ƈ(Ő);return ś.X;}public static float
+Ţ(this IMyTextSurface È,string Ő){Vector2 ś=È.ƈ(new StringBuilder(Ő));return ś.X;}public static float š(this
+IMyTextSurface È,char Š){float ş=Ţ(È,new string(Š,1));return ş;}public static int Ş(this IMyTextSurface È){Vector2 ř=È.SurfaceSize;
+float ŝ=È.TextureSize.Y;if(ř.X<512||ŝ!=ř.Y)ř.Y*=512/ŝ;float Ŝ=ř.Y*(100-È.TextPadding*2)/100;Vector2 ś=È.ƈ(new StringBuilder(
+"T"));return(int)(Ŝ/ś.Y);}public static float Ś(this IMyTextSurface È){Vector2 ř=È.SurfaceSize;float ŝ=È.TextureSize.Y;if(ř
+.X<512||ŝ!=ř.Y)ř.X*=512/ŝ;return ř.X*(100-È.TextPadding*2)/100;}public static StringBuilder Ř(this IMyTextSurface È,char
+Ű,double Ů){int ŭ=(int)(Ů/š(È,Ű));if(ŭ<0)ŭ=0;return new StringBuilder().Append(Ű,ŭ);}private static DateTime Ŭ=DateTime.
+Now;private static Dictionary<int,List<int>>ū=new Dictionary<int,List<int>>();public static StringBuilder Ū(this
+IMyTextSurface È,StringBuilder Ő,int ů=3,bool Ľ=true,int Ń=0){int ũ=È.GetHashCode();if(!ū.ContainsKey(ũ)){ū[ũ]=new List<int>{1,3,ů,0};
+}int Ũ=ū[ũ][0];int ŧ=ū[ũ][1];int Ŧ=ū[ũ][2];int ť=ū[ũ][3];var Ť=Ő.ToString().TrimEnd('\n').Split('\n');List<string>ņ=new
+List<string>();if(Ń==0)Ń=È.Ş();float Ɖ=È.Ś();StringBuilder Ē,Ã=new StringBuilder();for(int S=0;S<Ť.Length;S++){if(S<ů||S<Ŧ||
+ņ.Count-Ŧ>Ń||È.Ţ(Ť[S])<=Ɖ){ņ.Add(Ť[S]);}else{try{Ã.Clear();float Ƭ,ƫ;var ƪ=Ť[S].Split(' ');string Ʃ=System.Text.
+RegularExpressions.Regex.Match(Ť[S],@"\d+(\.|\:)\ ").Value;Ē=È.Ř(' ',È.Ţ(Ʃ));foreach(var ƨ in ƪ){Ƭ=È.Ţ(Ã);ƫ=È.Ţ(ƨ);if(Ƭ+ƫ>Ɖ){ņ.Add(Ã.
+ToString());Ã=new StringBuilder(Ē+ƨ+" ");}else{Ã.Append(ƨ+" ");}}ņ.Add(Ã.ToString());}catch{ņ.Add(Ť[S]);}}}if(Ľ){if(ņ.Count>Ń){
+if(DateTime.Now.Second!=ť){ť=DateTime.Now.Second;if(ŧ>0)ŧ--;if(ŧ<=0)Ŧ+=Ũ;if(Ŧ+Ń-ů>=ņ.Count&&ŧ<=0){Ũ=-1;ŧ=3;}if(Ŧ<=ů&&ŧ<=0)
+{Ũ=1;ŧ=3;}}}else{Ŧ=ů;Ũ=1;ŧ=3;}ū[ũ][0]=Ũ;ū[ũ][1]=ŧ;ū[ũ][2]=Ŧ;ū[ũ][3]=ť;}else{Ŧ=ů;}StringBuilder Ƨ=new StringBuilder();for(
+var Ê=0;Ê<ů;Ê++){Ƨ.Append(ņ[Ê]+"\n");}try{for(var Ê=Ŧ;Ê<ņ.Count;Ê++){Ƨ.Append(ņ[Ê]+"\n");}}catch{}return Ƨ;}public static
+Dictionary<IMyTextSurface,string>ƥ(this IMyTerminalBlock d,string Ƥ,Dictionary<string,string>ƣ=null){var Ƣ=new Dictionary<
+IMyTextSurface,string>();if(d is IMyTextSurface){Ƣ[d as IMyTextSurface]=d.CustomData;}else if(d is IMyTextSurfaceProvider){var ơ=
+System.Text.RegularExpressions.Regex.Matches(d.CustomData,@"@(\d).*("+Ƥ+@")");int Ơ=(d as IMyTextSurfaceProvider).SurfaceCount
+;foreach(System.Text.RegularExpressions.Match Ʀ in ơ){int ƭ=-1;if(int.TryParse(Ʀ.Groups[1].Value,out ƭ)){if(ƭ>=Ơ)continue
+;string Ü=d.CustomData;int ƴ=Ü.IndexOf("@"+ƭ);int Ʋ=Ü.IndexOf("@",ƴ+1)-ƴ;string Ç=Ʋ<=0?Ü.Substring(ƴ):Ü.Substring(ƴ,Ʋ);Ƣ[
+(d as IMyTextSurfaceProvider).GetSurface(ƭ)]=Ç;}}}return Ƣ;}public static bool Ʊ(this string Ç,string æ){var Ü=Ç.Replace(
+" ","").Split('\n');foreach(var Ê in Ü){if(Ê.StartsWith(æ+"=")){try{return Convert.ToBoolean(Ê.Replace(æ+"=",""));}catch{
+return true;}}}return true;}public static string Ƴ(this string Ç,string æ){var Ü=Ç.Replace(" ","").Split('\n');foreach(var Ê
+in Ü){if(Ê.StartsWith(æ+"=")){return Ê.Replace(æ+"=","");}}return"";}}public static partial class Ƈ{public static bool ư(
+this IMyInventory Ø,double Ư=0.1){float Ʈ=(float)Ø.CurrentVolume;float Ɵ=(float)Ø.MaxVolume;if(Ɵ*0.02<Ư){if(Ʈ<Ɵ*0.98){return
+true;}}else{if(Ʈ<Ɵ-Ư){return true;}}return false;}}public static partial class Ƈ{public static bool ƚ(this double ê,double ƕ
+,double œ,bool Ɣ=false,bool Ɠ=false){bool ƒ=ê>=ƕ;bool Ƒ=ê<=œ;if(Ɠ)ƒ=ê>ƕ;if(Ɣ)Ƒ=ê<œ;return ƒ&&Ƒ;}}public static partial
+class Ƈ{public static string Ɛ(this char Ə,int Ǝ){if(Ǝ<=0){return"";}return new string(Ə,Ǝ);}}public static partial class Ƈ{
+public static string ƍ(this string ƌ,string Ƌ,string Ɩ){string Ɗ=System.Text.RegularExpressions.Regex.Replace(ƌ,System.Text.
+RegularExpressions.Regex.Escape(Ƌ),Ɩ,System.Text.RegularExpressions.RegexOptions.IgnoreCase);return Ɗ;}}public static partial class Ƈ{
+public static string ƞ(this float ê){string ƛ="kL";if(ê<1){ê*=1000;ƛ="L";}else if(ê>=1000&&ê<1000000){ê/=1000;ƛ="ML";}else if(
+ê>=1000000&&ê<1000000000){ê/=1000000;ƛ="BL";}else if(ê>=1000000000){ê/=1000000000;ƛ="TL";}return Math.Round(ê,1)+" "+ƛ;}
+public static string ƞ(this double ê){float Ɲ=(float)ê;return Ɲ.ƞ();}}public static partial class Ƈ{public static string Ɯ(
+this double ê){string ƛ="";if(ê>=1000&&ê<1000000){ê/=1000;ƛ=" k";}else if(ê>=1000000&&ê<1000000000){ê/=1000000;ƛ=" M";}else
+if(ê>=1000000000){ê/=1000000000;ƛ=" B";}return Math.Round(ê,1)+ƛ;}}public static partial class Ƈ{public static string ƙ(
+this double Ƙ,double ĩ){double Ɨ=Math.Round(Ƙ/ĩ*100,1);if(ĩ==0){return"0%";}else{return Ɨ+"%";}}public static string ƙ(this
+float Ƙ,float ĩ){double Ɨ=Math.Round(Ƙ/ĩ*100,1);if(ĩ==0){return"0%";}else{return Ɨ+"%";}}
