@@ -4,7 +4,6 @@
 // ===================
 // Version: 2.9.5-dori
 // Date: 2026-12-12
-// Based on: Isy's Inventory Manager 2.9.5 (2023-12-10) + Dorimanx settings from 2.6.5
 
 // Guide: http://steamcommunity.com/sharedfiles/filedetails/?id=1226261795
 
@@ -22,13 +21,6 @@ const string componentContainerKeyword = "Components";
 const string toolContainerKeyword = "Tools";
 const string ammoContainerKeyword = "Ammo";
 const string bottleContainerKeyword = "Bottles";
-
-// Dorimanx notes (port to 2.9.5):
-// - The defaults below follow the Dorimanx profile: less automation and no automatic renaming of containers.
-// - The old 'scriptExecutionTime = 150' setting no longer exists. It is replaced by 'extraScriptTicks = 150'
-//   (see 'Settings for enthusiasts'), which gives a full cycle of about one minute. Set it to 0 for Isy's speed.
-// - While waiting for extraScriptTicks, the PB runs every 10 ticks instead of every tick to reduce its load.
-// - The old 'UpdateFrequency.Update10 | UpdateFrequency.Update100' change was dropped: it added runs instead of removing them.
 
 // Keyword a block name has to contain to be excluded from sorting (does mostly apply for cargo containers).
 // This list is expandable - just separate the entries with a ",". But it's also language specific, so adjust it if needed.
@@ -303,7 +295,7 @@ float defaultPadding = 2f;
 // =======================================================================================
 
 // Extra breaks between script methods in ticks (1 tick = 16.6ms).
-// Dorimanx: 150 (about one minute per full cycle, replaces scriptExecutionTime = 150). Isy's default: 0
+// Dorimanx: 150 (~1 min per cycle). Isy's default: 0
 double extraScriptTicks = 150;
 
 // Use dynamic script speed? The script will slow down automatically if the current runtime exceeds a set value (default: 0.5ms)
